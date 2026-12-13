@@ -103,12 +103,38 @@ end
 function LibraryUI:catalogBooks(skip,scoped)
     return self:filtered(self.repo:listCatalogBooks(),skip,scoped)
 end
+function LibraryUI:unfilteredRoot()
+    return not Filters.active(self.filters) and not self.root_query and not Settings.get("hide_duplicates")
+end
+function LibraryUI:rootCounts()
+    if not self.counts then
+        if self:unfilteredRoot() then self.counts=self.repo:catalogCounts()
+        else
+            local s=self:rootSummary()
+            self.counts={books=s.books,authors=Filters.countKeys(s.authors)+(s.unknown_authors>0 and 1 or 0),series=Filters.countKeys(s.series),titles=Filters.countKeys(s.titles)}
+        end
+    end
+    return self.counts
+end
+function LibraryUI:scopedSummary()
+    if self:unfilteredRoot() then
+        local scoped=false
+        for _,view in ipairs(self.menus) do
+            local r=view.nav_route
+            if not view.closed and r and r.kind~="root" and r.kind~="filters" and r.kind~="filter_values" and view.current_query and view.current_query~="" then scoped=true;break end
+        end
+        if not scoped then return self:rootSummary() end
+    end
+    return Filters.summary(self:catalogBooks(nil,true))
+end
 function LibraryUI:rootSummary()
-    if not self.summary then self.summary=Filters.summary(self:catalogBooks()) end
+    if not self.summary then
+        self.summary=self:unfilteredRoot() and self.repo:catalogSummary() or Filters.summary(self:catalogBooks())
+    end
     return self.summary
 end
 function LibraryUI:refreshRoot()
-    self.summary=nil
+    self.summary=nil;self.counts=nil
     local root=self.plugin.library_menu
     if root and not root.closed and UIManager:isWidgetShown(root) then
         if root.filter_list_config~=Settings.get("filter_list") then
@@ -120,7 +146,7 @@ end
 function LibraryUI:reloadNavigation()
     self:persistNavigation()
     Lifecycle.closeAll()
-    self.menus={};self.summary=nil;self:restoreNavigation()
+    self.menus={};self.summary=nil;self.counts=nil;self:restoreNavigation()
 end
 function LibraryUI:saveFilters()
     self.filters=Settings.set("catalog_filters",self.filters)
@@ -141,7 +167,21 @@ function LibraryUI:persistNavigation()
             frames[#frames+1]={route=view.nav_route,query=view.current_query or "",page=view.page or 1,position=view.first or 1}
         end
     end
-    if #frames>0 then Settings.set("navigation_state",Nav.normalize{version=1,frames=frames}) end
+    if #frames>0 then
+        local state=Nav.normalize{version=1,frames=frames}
+        local signature={}
+        for _,f in ipairs(state.frames) do
+            local r=f.route
+            local row={}
+            for k,v in pairs(r) do row[#row+1]=tostring(k).."="..tostring(v) end
+            table.sort(row)
+            row[#row+1]=f.query;row[#row+1]=tostring(f.position);row[#row+1]=tostring(f.page)
+            for _,v in ipairs(row) do signature[#signature+1]=#v..":"..v end
+            signature[#signature+1]=";"
+        end
+        local sig=table.concat(signature)
+        if self.nav_signature~=sig then Settings.set("navigation_state",state);self.nav_signature=sig end
+    end
 end
 function LibraryUI:rememberMenu(menu,route)
     for i=#self.menus,1,-1 do
@@ -158,6 +198,8 @@ end
 function LibraryUI:restoreNavigation()
     local state=Settings.get("navigation_state")
     self.restoring=true
+    local first=state.frames[1]
+    if first and first.query~="" then self.root_query=first.query end
     self:showRoot()
     for i,frame in ipairs(state.frames) do
         local r=frame.route
@@ -190,8 +232,7 @@ function LibraryUI:restoreNavigation()
         end
         local view=self.menus[#self.menus]
         if not view or view.closed then break end
-        if i==1 then self:setRootSearch(frame.query,true)
-        elseif frame.query~="" then view:applySearch(frame.query) end
+        if i>1 and frame.query~="" then view:applySearch(frame.query) end
         if view.gotoBlock and r.block then view:gotoBlock(r.block) end
         if view.g then view:onGotoPage(math.ceil(frame.position/view.g.capacity)) end
     end
@@ -201,7 +242,7 @@ end
 function LibraryUI:setRootSearch(q,quiet)
     q=tostring(q or ""):gsub("^%s+",""):gsub("%s+$","")
     self.root_query=q~="" and q or nil
-    self.summary=nil
+    self.summary=nil;self.counts=nil
     local root=self.plugin.library_menu
     if root and not root.closed then
         root.current_query=self.root_query
@@ -1119,13 +1160,13 @@ function LibraryUI:showAuthor(author)
 end
 function LibraryUI:showAuthors(letter)
     local rows={}
-    local counts=Filters.summary(self:catalogBooks(nil,true)).authors
+    local summary=self:scopedSummary()
+    local counts=summary.authors
     for _,author in ipairs(self.repo:listAuthors()) do
         local a=author
         if counts[a.name] then rows[#rows+1]={name=a.name,sort_name=a.sort_name,count=counts[a.name],callback=function() self:showAuthor(a) end} end
     end
-    local unknown=0
-    for _,b in ipairs(self:catalogBooks(nil,true)) do if not b.authors or b.authors=="" then unknown=unknown+1 end end
+    local unknown=summary.unknown_authors
     if unknown>0 then rows[#rows+1]={name=L("unknown_author"),count=unknown,callback=function() self:showAuthor{id=0,name=L("unknown_author")} end} end
     rows=self:letterRows(rows,"authors",letter,function(k) self:showAuthors(k) end)
     return self:showCatalogList{title=L("authors")..(letter and " / "..letter or ""),rows=rows,kind="authors",
@@ -1133,7 +1174,7 @@ function LibraryUI:showAuthors(letter)
 end
 function LibraryUI:showSeries(letter)
     local rows={}
-    for name,count in pairs(Filters.summary(self:catalogBooks(nil,true)).series) do
+    for name,count in pairs(self:scopedSummary().series) do
         local sr=name
         rows[#rows+1]={name=sr,count=count,callback=function() self:openSeries(sr,L("series").." / "..sr) end}
     end
@@ -1500,7 +1541,7 @@ function LibraryUI:showDataFilters()
     rows[#rows+1]={name=L("clear_filters"),outline="filter",callback=function()
         self.filters={};self:saveFilters()
     end}
-    rows[#rows+1]={name=L("all_books"),mandatory_func=function() return tostring(self:rootSummary().books) end,
+    rows[#rows+1]={name=L("all_books"),mandatory_func=function() return tostring(self:rootCounts().books) end,
         callback=function() self:showAllBooks() end}
     self.filter_view=self:showCatalogList{title=L("data_filters"),rows=rows,kind="filterlist",fixed_order=true,
         route={kind="filters"},alphabet_enabled=false,recreate=function() self:showDataFilters() end}
@@ -1607,12 +1648,12 @@ end
 function LibraryUI:rootItems()
     local rows = {
         {icon=Icons.FOLDER,outline="folder",name=L("all_books"),
-            mandatory_func=function() return tostring(self:rootSummary().books) end,callback=function() self:showAllBooks() end},
-        {icon=Icons.USERS,outline="folder",name=L("authors"),mandatory_func=function() return tostring(Filters.countKeys(self:rootSummary().authors)+(self:rootSummary().unknown_authors>0 and 1 or 0)) end,
+            mandatory_func=function() return tostring(self:rootCounts().books) end,callback=function() self:showAllBooks() end},
+        {icon=Icons.USERS,outline="folder",name=L("authors"),mandatory_func=function() return tostring(self:rootCounts().authors) end,
             callback=function() self:showAuthors() end},
-        {icon=Icons.SERIES,outline="folder",name=L("series"),mandatory_func=function() return tostring(Filters.countKeys(self:rootSummary().series)) end,
+        {icon=Icons.SERIES,outline="folder",name=L("series"),mandatory_func=function() return tostring(self:rootCounts().series) end,
             callback=function() self:showSeries() end},
-        {icon=Icons.TITLES,outline="folder",name=L("titles"),mandatory_func=function() return tostring(Filters.countKeys(self:rootSummary().titles)) end,
+        {icon=Icons.TITLES,outline="folder",name=L("titles"),mandatory_func=function() return tostring(self:rootCounts().titles) end,
             callback=function() self:showTitles() end},
         {icon=Icons.FOLDER,outline="folder",name=L("folders"),subtitle=L("folders_hint"),
             callback=function() self:showFolders() end},
@@ -1665,8 +1706,9 @@ function LibraryUI:showRoot()
         item_table = items,
         libraryx_filemanager_menu = self.plugin.ui and self.plugin.ui.menu,
         root_view = true,
+        current_query=self.root_query,
         filter_list_config=Settings.get("filter_list"),
-        total_count = function() return self:rootSummary().books end,
+        total_count = function() return self:rootCounts().books end,
         onSearchTap = function()
             menu:showSearchDialog()
         end,

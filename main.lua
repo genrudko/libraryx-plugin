@@ -3,14 +3,17 @@ local PathChooser = require("ui/widget/pathchooser")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local LibraryRepo = require("libraryrepo")
-local LibraryUI = require("libraryui")
-local Scanner = require("scanner")
+local function lazy(name)
+    return setmetatable({}, {__index=function(_,key) return require(name)[key] end})
+end
+local LibraryUI=lazy("libraryui")
+local Scanner=lazy("scanner")
 local Debug = require("libraryxdebug")
 local DebugUI = require("debugui")
 local L = require("libraryxi18n").t
 local SettingsUI = require("libraryxsettingsui")
 local Settings = require("libraryxsettings")
-local Updater = require("libraryxupdater")
+local Updater=lazy("libraryxupdater")
 local Icons = require("libraryxmenuicons")
 local Lifecycle = require("libraryxlifecycle")
 
@@ -307,6 +310,8 @@ function LibraryX:_scanLibraryWrapped(root, force_reindex)
     local scanner = Scanner.new(self.ui, repo)
     local cancelled = false
     local last_ui_update = 0
+    local clock=require("ui/time")
+    local last_refresh=clock.now()
 
     local ok, stats = pcall(scanner.scanRoot, scanner, root, {
         force_reindex = force_reindex == true,
@@ -321,9 +326,11 @@ function LibraryX:_scanLibraryWrapped(root, force_reindex)
         on_error = function(path, err)
             Debug.log("scan error", path, err)
         end,
-        on_progress = function(st, path)
+        on_progress = function(st, path, flush)
             local processed = st.indexed + st.unchanged + st.errors
-            if processed - last_ui_update >= 10 then
+            if processed-last_ui_update>=10 and clock.now()-last_refresh>=clock.s(0.75) then
+                if flush then flush() end
+                last_refresh=clock.now()
                 last_ui_update = processed
                 local text = string.format(
                     "%s\n\n%s: %d\n%s: %d\n%s: %d\n%s: %d\n\n%s",

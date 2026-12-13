@@ -61,11 +61,37 @@ function LibraryRepo:hydrateMetadata(books,full)
     return books
 end
 
+-- Only the scanner owns a batch. Close it before finishScan or any other
+-- writer. Each individual book is isolated by its own savepoint.
+function LibraryRepo:beginScanBatch()
+    assert(not self.scan_batch)
+    self.storage:open():exec("BEGIN IMMEDIATE;")
+    self.scan_batch=true
+    self.batch_statements={}
+    self.batch_count=0
+end
+function LibraryRepo:scanStatement(sql)
+    if not self.scan_batch then return self.storage:open():prepare(sql) end
+    local stmt=self.batch_statements[sql]
+    if not stmt then stmt=self.storage:open():prepare(sql);self.batch_statements[sql]=stmt end
+    return stmt
+end
+function LibraryRepo:endScanBatch(commit)
+    if not self.scan_batch then return end
+    local db=self.storage:open()
+    for _,stmt in pairs(self.batch_statements) do stmt:close() end
+    self.batch_statements=nil
+    self.scan_batch=nil
+    self.batch_count=nil
+    local ok,err=pcall(db.exec,db,commit and "COMMIT;" or "ROLLBACK;")
+    if not ok then pcall(db.exec,db,"ROLLBACK;");error(err) end
+end
+
 function LibraryRepo:upsertBook(book)
     local db = self.storage:open()
-    db:exec("BEGIN IMMEDIATE;")
+    db:exec(self.scan_batch and "SAVEPOINT lx_book;" or "BEGIN IMMEDIATE;")
     local ok, err = pcall(function()
-        local stmt = db:prepare([[
+        local stmt = self:scanStatement([[
             INSERT INTO books (
                 path, directory, filename, filesize, filemtime, scanned_at, scan_token,
                 metadata_version, added_at, title, sort_title, language, series, series_index, description,
@@ -99,7 +125,7 @@ function LibraryRepo:upsertBook(book)
             book.series, book.series_index, book.description, book.format, book.active,
             book.last_read_at, book.percent_finished, book.reading_status)
 
-        local id_stmt = db:prepare("SELECT id FROM books WHERE path = ?;")
+        local id_stmt = self:scanStatement("SELECT id FROM books WHERE path = ?;")
         local id_row = id_stmt:reset():bind(book.path):step()
         assert(id_row and id_row[1], "book row missing after upsert")
         local book_id = id_row[1]
@@ -111,33 +137,33 @@ function LibraryRepo:upsertBook(book)
                 if a[k] and a[k]~="" then search[#search+1]=a[k] end
             end
         end
-        step_done(db:prepare([[INSERT OR REPLACE INTO book_metadata
+        step_done(self:scanStatement([[INSERT OR REPLACE INTO book_metadata
             (book_id,source,extraction_error,date,publication_year,publisher,isbn,identifier,version,signature,author_search)
             VALUES (?,?,?,?,?,?,?,?,?,?,?);]]),book_id,rich.source or "native",book.extraction_error,
             rich.date,rich.publication_year,rich.publisher,rich.isbn,rich.identifier,rich.version,book.metadata_signature,
             table.concat(search,"\n"))
-        step_done(db:prepare("DELETE FROM book_series WHERE book_id=?;"),book_id)
-        local series_stmt=db:prepare([[INSERT INTO book_series(book_id,ordinal,name,path,parent,number,number_text,visible)
+        step_done(self:scanStatement("DELETE FROM book_series WHERE book_id=?;"),book_id)
+        local series_stmt=self:scanStatement([[INSERT INTO book_series(book_id,ordinal,name,path,parent,number,number_text,visible)
             VALUES (?,?,?,?,?,?,?,?);]])
         local ss=book.series_list
         if not ss or #ss==0 then ss=Metadata.series(book) end
         for i,v in ipairs(ss) do
             step_done(series_stmt,book_id,i,v.name,v.path,v.parent,v.number,v.number_text,v.visible==false and 0 or 1)
         end
-        step_done(db:prepare("DELETE FROM book_author_metadata WHERE book_id=?;"),book_id)
-        local author_meta=db:prepare([[INSERT INTO book_author_metadata(book_id,ordinal,name,first,middle,last,nickname,file_as)
+        step_done(self:scanStatement("DELETE FROM book_author_metadata WHERE book_id=?;"),book_id)
+        local author_meta=self:scanStatement([[INSERT INTO book_author_metadata(book_id,ordinal,name,first,middle,last,nickname,file_as)
             VALUES (?,?,?,?,?,?,?,?);]])
         for i,v in ipairs(rich.authors or {}) do
             step_done(author_meta,book_id,i,v.name,v.first,v.middle,v.last,v.nickname,v.file_as)
         end
 
-        step_done(db:prepare("DELETE FROM book_authors WHERE book_id = ?;"), book_id)
-        local insert_author = db:prepare([[
+        step_done(self:scanStatement("DELETE FROM book_authors WHERE book_id = ?;"), book_id)
+        local insert_author = self:scanStatement([[
             INSERT INTO authors(name, sort_name) VALUES (?, ?)
             ON CONFLICT(name) DO NOTHING;
         ]])
-        local author_id_stmt = db:prepare("SELECT id FROM authors WHERE name = ?;")
-        local link_author = db:prepare([[
+        local author_id_stmt = self:scanStatement("SELECT id FROM authors WHERE name = ?;")
+        local link_author = self:scanStatement([[
             INSERT OR REPLACE INTO book_authors(book_id, author_id, ordinal)
             VALUES (?, ?, ?);
         ]])
@@ -148,13 +174,13 @@ function LibraryRepo:upsertBook(book)
             step_done(link_author, book_id, row[1], ordinal)
         end
 
-        step_done(db:prepare("DELETE FROM book_genres WHERE book_id = ?;"), book_id)
-        local insert_genre = db:prepare([[
+        step_done(self:scanStatement("DELETE FROM book_genres WHERE book_id = ?;"), book_id)
+        local insert_genre = self:scanStatement([[
             INSERT INTO genres(name, sort_name) VALUES (?, ?)
             ON CONFLICT(name) DO NOTHING;
         ]])
-        local genre_id_stmt = db:prepare("SELECT id FROM genres WHERE name = ?;")
-        local link_genre = db:prepare([[
+        local genre_id_stmt = self:scanStatement("SELECT id FROM genres WHERE name = ?;")
+        local link_genre = self:scanStatement([[
             INSERT OR REPLACE INTO book_genres(book_id, genre_id)
             VALUES (?, ?);
         ]])
@@ -166,9 +192,9 @@ function LibraryRepo:upsertBook(book)
         end
     end)
     if ok then
-        db:exec("COMMIT;")
+        db:exec(self.scan_batch and "RELEASE lx_book;" or "COMMIT;")
     else
-        pcall(function() db:exec("ROLLBACK;") end)
+        pcall(function() db:exec(self.scan_batch and "ROLLBACK TO lx_book; RELEASE lx_book;" or "ROLLBACK;") end)
         error(err)
     end
 end
@@ -204,7 +230,7 @@ end
 
 function LibraryRepo:touchUnchanged(path, attrs, scan_token, scanned_at, read_state)
     local db = self.storage:open()
-    local stmt = db:prepare([[
+    local stmt = self:scanStatement([[
         UPDATE books
         SET filesize=?, filemtime=?, scan_token=?, active=1,
             last_read_at=COALESCE(?,last_read_at), percent_finished=COALESCE(?,percent_finished), reading_status=CASE WHEN ?='new' AND last_read_at IS NOT NULL THEN COALESCE(reading_status,'new') ELSE ? END
@@ -312,6 +338,43 @@ function LibraryRepo:pendingMetadataCount(version)
     local stmt=self.storage:open():prepare("SELECT count(*) FROM books WHERE active=1 AND metadata_version<?;")
     local row=stmt:reset():bind(version):step()
     return row and tonumber(row[1]) or 0
+end
+
+function LibraryRepo:catalogCounts()
+    local db=self.storage:open()
+    local stmt=db:prepare([[SELECT
+        (SELECT count(*) FROM books WHERE active=1),
+        (SELECT count(DISTINCT ba.author_id) FROM book_authors ba JOIN books b ON b.id=ba.book_id WHERE b.active=1),
+        (SELECT EXISTS(SELECT 1 FROM books b WHERE b.active=1 AND NOT EXISTS(SELECT 1 FROM book_authors ba WHERE ba.book_id=b.id))),
+        (SELECT count(DISTINCT path) FROM (
+            SELECT bs.path AS path FROM book_series bs JOIN books b ON b.id=bs.book_id WHERE b.active=1 AND bs.visible=1
+            UNION ALL SELECT b.series FROM books b WHERE b.active=1 AND b.series IS NOT NULL AND b.series<>'' AND NOT EXISTS(SELECT 1 FROM book_series bs WHERE bs.book_id=b.id AND bs.visible=1))),
+        (SELECT count(DISTINCT title) FROM books WHERE active=1 AND title IS NOT NULL AND title<>'')
+    ;]])
+    local row=stmt:step();stmt:close()
+    return {books=tonumber(row[1]),authors=tonumber(row[2])+tonumber(row[3]),series=tonumber(row[4]),titles=tonumber(row[5])}
+end
+
+function LibraryRepo:catalogSummary()
+    local db=self.storage:open()
+    local out={books=self:countBooks(),authors={},series={},titles={},folders={},unknown_authors=0}
+    out.unknown_authors=tonumber(db:rowexec([[SELECT count(*) FROM books b
+        WHERE b.active=1 AND NOT EXISTS(SELECT 1 FROM book_authors ba WHERE ba.book_id=b.id);]])) or 0
+    local queries={
+        authors=[[SELECT a.name,count(DISTINCT b.id) FROM authors a JOIN book_authors ba ON ba.author_id=a.id JOIN books b ON b.id=ba.book_id WHERE b.active=1 GROUP BY a.name;]],
+        series=[[SELECT path,count(DISTINCT id) FROM (
+            SELECT bs.path AS path,b.id AS id FROM book_series bs JOIN books b ON b.id=bs.book_id WHERE b.active=1 AND bs.visible=1
+            UNION ALL SELECT b.series,b.id FROM books b WHERE b.active=1 AND b.series IS NOT NULL AND b.series<>'' AND NOT EXISTS(SELECT 1 FROM book_series bs WHERE bs.book_id=b.id AND bs.visible=1)
+        ) GROUP BY path;]],
+        titles=[[SELECT title,count(*) FROM books WHERE active=1 AND title IS NOT NULL AND title<>'' GROUP BY title;]],
+        folders=[[SELECT directory,count(*) FROM books WHERE active=1 GROUP BY directory;]],
+    }
+    for key,sql in pairs(queries) do
+        local stmt=db:prepare(sql)
+        while true do local row=stmt:step();if not row then break end;out[key][row[1]]=tonumber(row[2]) end
+        stmt:close()
+    end
+    return out
 end
 
 function LibraryRepo:countBooks()

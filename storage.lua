@@ -178,10 +178,12 @@ function Storage:open()
         self.db:exec("PRAGMA journal_mode=TRUNCATE;")
     end
     self.db:exec("PRAGMA foreign_keys=ON;")
-    self.db:exec(SCHEMA)
-    ensureBooksMetadataVersion(self.db)
-    ensureBooksAddedAt(self.db)
     local version=tonumber(self.db:rowexec("PRAGMA user_version;")) or 0
+    if version<SCHEMA_VERSION then
+        self.db:exec(SCHEMA)
+        ensureBooksMetadataVersion(self.db)
+        ensureBooksAddedAt(self.db)
+    end
     if version<5 then
         self.db:exec("BEGIN IMMEDIATE;")
         local ok,err=pcall(function()

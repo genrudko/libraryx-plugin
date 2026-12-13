@@ -1,0 +1,19 @@
+complete native.title=complete native.series=Серия native.description=Описание.
+
+Document:
+Id: complete
+Version: 1.0 rich.series=Серия rich.description=Описание.
+standalone native.title=standalone native.series=nil native.description=Описание.
+
+Document:
+Id: standalone
+Version: 1.0 rich.series=nil rich.description=Описание.
+no_annotation native.title=no_annotation native.series=Серия native.description=Document:
+Id: no_annotation
+Version: 1.0 rich.series=Серия rich.description=nil
+bare_optional native.title=bare_optional native.series=nil native.description=Document:
+Id: bare_optional
+Version: 1.0 rich.series=nil rich.description=nil
+source_title native.title=source_title native.series=nil native.description=Document:
+Id: source_title
+Version: 1.0 rich.series=nil rich.description=nil

@@ -1,0 +1,7 @@
+PASS P01 cancel after 70, checkpoint and partial commit, no deactivation or data loss
+PASS P02 SQL constraint failure rolls back only failed book; subsequent row commits
+PASS P03 fatal traversal callback releases writer and rolls back pending batch
+PASS P04 SQL root aggregates identical to full catalog on mixed legacy/new/duplicate rows
+PASS P05 SQLite integrity and foreign-key checks
+PASS P06 standalone rich book fast path, native fallback retains missing annotation metadata
+PASS TOTAL 6

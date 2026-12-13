@@ -80,7 +80,16 @@ function Scanner:scanRoot(root_path, opts)
     local excluded={}
     for ext in tostring(opts.exclude_extensions or ""):lower():gmatch("[^%s,;]+") do excluded[ext:gsub("^%.","")]=true end
     local core={zip=true,rar=true,fbz=true,fb2=true,fb3=true,epub=true,epub3=true,prc=true,pdb=true,mobi=true,azw=true,azw3=true}
-    local walk_ok, walk_err = walk(root_path, function(path, file_attrs)
+    local batching=self.repo.beginScanBatch and self.repo.endScanBatch
+    local batch_size=64
+    local pending=0
+    local function flush(commit)
+        if batching and self.repo.scan_batch then self.repo:endScanBatch(commit);pending=0 end
+    end
+    local function start()
+        if batching and not self.repo.scan_batch then self.repo:beginScanBatch() end
+    end
+    local function process(path, file_attrs)
         stats.visited = stats.visited + 1
         local ext=path:lower():match("%.([^./]+)$")
         local skip=false
@@ -94,16 +103,19 @@ function Scanner:scanRoot(root_path, opts)
         if not opts.force_reindex then
             fingerprint=fingerprints[path] or (not self.repo.getFingerprintMap and self.repo:getFingerprint(path))
         end
+        local signature,custom_path
+        if self.indexer.metadataSignature then signature,custom_path=self.indexer:metadataSignature(path) end
         local metadata_current = fingerprint
             and (tonumber(fingerprint.metadata_version) or 0) >= required_metadata_version
-            and (not self.indexer.metadataSignature or fingerprint.signature==self.indexer:metadataSignature(path))
+            and (not self.indexer.metadataSignature or fingerprint.signature==signature)
+        start()
         if metadata_current and ScanPlan.sameFingerprint(fingerprint, file_attrs) then
             self.repo:touchUnchanged(
                 path, file_attrs, token, started_at, self.indexer:readState(path))
             stats.unchanged = stats.unchanged + 1
         else
             local ok, result, detail = pcall(self.indexer.indexFile, self.indexer,
-                path, token, started_at)
+                path, token, started_at,file_attrs,signature,custom_path)
             if ok and result then
                 stats.indexed = stats.indexed + 1
                 if type(detail)=="table" and detail.extraction_error then
@@ -118,10 +130,17 @@ function Scanner:scanRoot(root_path, opts)
             end
         end
 
+        pending=pending+1
+        if pending>=batch_size then flush(true) end
         if opts.on_progress then
-            opts.on_progress(stats, path)
+            -- UI may yield or query the index. Commit before the actual
+            -- progress dialog, not on every file.
+            opts.on_progress(stats,path,function() flush(true) end)
         end
-    end, opts.should_cancel,opts)
+    end
+    local ok,walk_ok,walk_err=pcall(walk,root_path,process,opts.should_cancel,opts)
+    if not ok then flush(false);error(walk_ok) end
+    flush(true)
 
     if walk_ok == false then
         stats.cancelled = true
@@ -133,7 +152,7 @@ function Scanner:scanRoot(root_path, opts)
         return stats
     end
 
-    self.repo:finishScan(root_path, token, os.time())
+    if stats.errors==0 then self.repo:finishScan(root_path, token, os.time()) end
     if self.repo.setMetadataVersion then
         self.repo:setMetadataVersion(required_metadata_version)
     end

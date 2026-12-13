@@ -65,60 +65,61 @@ end
 
 function Indexer:metadataSignature(path)
     local side=DocSettings:findCustomMetadataFile(path)
-    return self.options_signature..":"..(side and (side..":"..fileSignature(side)) or "")
+    return self.options_signature..":"..(side and (side..":"..fileSignature(side)) or ""),side
 end
 
 function Indexer:readState(path)
     local info = BookList.getBookInfo(path)
     return {
-        status = BookList.getBookStatus(path),
+        status = info and info.been_opened and info.status or "new",
         percent_finished = info and info.percent_finished or nil,
         last_read_at = self.history[path],
     }
 end
 
-function Indexer:indexFile(path, scan_token, scanned_at)
+function Indexer:indexFile(path, scan_token, scanned_at, known_attrs, signature, custom_path)
     if not DocumentRegistry:hasProvider(path) then
         return false, "unsupported"
     end
-    local attrs = lfs.attributes(path)
+    local attrs = known_attrs or lfs.attributes(path)
     if not attrs or attrs.mode ~= "file" then
         return false, "missing"
     end
 
-    local props = self.ui.bookinfo:getDocProps(path, nil, true)
-    -- getDocProps(..., true) always returns an extended table; for never-opened
-    -- books that may contain only display_title generated from the filename.
-    -- That is not real metadata, so explicitly open the document for a
-    -- metadata-only load when no meaningful document fields are cached.
-    local has_real_metadata = props and (
-        (props.title and props.title ~= "")
-        or (props.authors and props.authors ~= "")
-        or (props.series and props.series ~= "")
-        or (props.language and props.language ~= "")
-        or (props.keywords and props.keywords ~= "")
-        or (props.description and props.description ~= "")
-    )
-    if not has_real_metadata then
-        props = self.ui.bookinfo:getDocProps(path)
+    -- Rich metadata is authoritative for well-formed, unambiguous books.
+    -- Incomplete or ambiguous input still uses the original native path.
+    local ok,rich,err=pcall(Metadata.read,path)
+    if not ok then err=tostring(rich);rich=nil end
+    local props
+    local complete=rich and rich.title and #rich.authors>0 and rich.language and #rich.genres>0 and rich.description
+    if complete and #rich.series>0 then
+        props={title=rich.title,language=rich.language,description=rich.description,
+            authors="",keywords="",series=rich.series[1].path,series_index=rich.series[1].number}
+    else
+        props=self.ui.bookinfo:getDocProps(path,nil,true)
+        local has_real_metadata=props and (
+            (props.title and props.title~="") or (props.authors and props.authors~="")
+            or (props.series and props.series~="") or (props.language and props.language~="")
+            or (props.keywords and props.keywords~="") or (props.description and props.description~=""))
+        -- Absence of a series is valid for FB2, not incomplete metadata.
+        -- Retain any existing native cached series (and explicit corrections).
+        if not has_real_metadata and not (complete and rich.source=="fb2") then props=self.ui.bookinfo:getDocProps(path) end
     end
 
     local read_state = self:readState(path)
     read_state.scan_token = scan_token
     read_state.metadata_version = METADATA_VERSION
     local book = Model.bookRecord(path, attrs, props, read_state, scanned_at or os.time())
-    local custom_path=DocSettings:findCustomMetadataFile(path)
+    if not signature then signature,custom_path=self:metadataSignature(path) end
     local custom=custom_path and DocSettings.openSettingsFile(custom_path):readSetting("custom_props") or {}
     -- Apply explicit corrections even when coverbrowser returns stale cached props.
     for k,v in pairs(custom) do if k=="authors" then book.authors=Model.splitMultiValue(v)
         elseif k=="keywords" then book.genres=Model.splitMultiValue(v)
         elseif k=="series_index" then book.series_index=tonumber(v)
         elseif k=="title" or k=="series" or k=="language" or k=="description" then book[k]=v end end
-    local ok,rich,err=pcall(Metadata.read,path)
-    if not ok then err=tostring(rich);rich=nil end
     Metadata.merge(book,rich,{custom=custom,nickname=self.nickname})
     book.extraction_error=not rich and err~="native-only" and err or nil
-    book.metadata_signature=self:metadataSignature(path)
+    book.metadata_signature=signature
     if custom.authors==nil then
         -- Compatibility with previously saved first-name-first aliases.
         if self.aliases and rich and #rich.authors==#book.authors then

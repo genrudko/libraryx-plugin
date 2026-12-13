@@ -16,6 +16,6 @@ end
 return {
     name = "libraryx",
     fullname = "LibraryX",
-    version = "2.0.0-beta.3-metadata",
+    version = "2.0.0-beta.4-performance",
     description = description,
 }
