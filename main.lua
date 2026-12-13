@@ -308,10 +308,13 @@ function LibraryX:_scanLibraryWrapped(root, force_reindex)
 
     local repo = LibraryRepo.new()
     local scanner = Scanner.new(self.ui, repo)
+    local profile=require("libraryxscanprofile").new(scanner)
+    if profile then profile:attach() end
     local cancelled = false
     local last_ui_update = 0
     local clock=require("ui/time")
     local last_refresh=clock.now()
+    local latest_stats
 
     local ok, stats = pcall(scanner.scanRoot, scanner, root, {
         force_reindex = force_reindex == true,
@@ -327,6 +330,7 @@ function LibraryX:_scanLibraryWrapped(root, force_reindex)
             Debug.log("scan error", path, err)
         end,
         on_progress = function(st, path, flush)
+            latest_stats=st
             local processed = st.indexed + st.unchanged + st.errors
             if processed-last_ui_update>=10 and clock.now()-last_refresh>=clock.s(0.75) then
                 if flush then flush() end
@@ -340,14 +344,19 @@ function LibraryX:_scanLibraryWrapped(root, force_reindex)
                     L("unchanged"), st.unchanged,
                     L("errors"), st.errors,
                     path)
-                if not Trapper:info(text) then
+                local t=clock.now()
+                local keep=Trapper:info(text)
+                if profile then profile:add("ui_progress",clock.to_number(clock.now()-t)) end
+                if not keep then
                     cancelled = true
                     Debug.log("scan cancel requested", "visited=" .. st.visited)
                 end
             end
+            if profile then profile:report(st,false) end
         end,
     })
 
+    if profile then profile:close(ok and stats or latest_stats) end
     repo.storage:close()
     Trapper:clear()
 

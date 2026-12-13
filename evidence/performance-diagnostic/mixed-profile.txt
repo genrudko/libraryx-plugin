@@ -1,0 +1,24 @@
+LibraryX beta.4 diagnostic 1
+date=2026-12-13 15:43:03
+device=Linux
+arch=x64
+WAL_capability=true
+
+FINAL elapsed=0.256s visited=5 indexed=5 unchanged=0 errors=0 fallback=0
+phase custom_signature calls=5 total=0.000s max=0.000s
+phase db_begin_batch calls=1 total=0.000s max=0.000s
+phase db_end_batch calls=1 total=0.002s max=0.002s
+phase db_finish calls=1 total=0.001s max=0.001s
+phase db_upsert calls=5 total=0.006s max=0.002s
+phase fingerprints calls=1 total=0.004s max=0.004s
+phase history_sidecar calls=5 total=0.000s max=0.000s
+phase index_total calls=5 total=0.245s max=0.091s
+phase native_cache_lookup calls=4 total=0.003s max=0.001s
+phase native_document_open calls=3 total=0.221s max=0.082s
+phase native_metadata_request calls=3 total=0.232s max=0.086s
+phase rich_extract calls=5 total=0.004s max=0.002s
+phase scan_begin calls=1 total=0.004s max=0.004s
+format zip=5
+route rich_fb2=5
+missing annotation=3
+missing series=3
