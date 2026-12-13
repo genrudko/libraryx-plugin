@@ -62,9 +62,8 @@ local function ensure_folder(settings)
     end
     local fat=fat_mount(folder)
     if not fat then
-        assert(ffi.C.chmod(folder,448)==0,'cannot secure profile folder; errno='..ffi.errno())
-        assert(lfs.symlinkattributes(folder,'permissions')=='rwx------',
-            'profile folder permissions not verified')
+        local changed=ffi.C.chmod(folder,448)==0
+        fat=not changed or lfs.symlinkattributes(folder,'permissions')~='rwx------'
     end
     return folder,fat
 end
@@ -97,14 +96,10 @@ local function safe_write(path,bytes,fat)
     end
     local reason
     if not good then reason='settings file write failed; errno='..ffi.errno() end
-    if not fat and C.fchmod(fd,384)~=0 then
-        reason='cannot secure profile file; errno='..ffi.errno()
-    end
+    if not fat then C.fchmod(fd,384) end
     if C.fsync(fd)~=0 then reason='settings file sync failed; errno='..ffi.errno() end
     if C.close(fd)~=0 then reason='settings file close failed; errno='..ffi.errno() end
-    if not fat and lfs.symlinkattributes(path,'permissions')~='rw-------' then
-        reason='profile file permissions not verified'
-    end
+
     if reason then os.remove(path);return nil,reason end
     return true
 end
@@ -165,6 +160,6 @@ function M.create(settings,content)
     end
     local decoded=assert(M.read(settings,name))
     if decoded.schema~=1 then return nil,'saved archive unreadable' end
-    return name,#bytes,fat,folder
+    return name,#bytes,fat or lfs.symlinkattributes(path,'permissions')~='rw-------',folder
 end
 return M

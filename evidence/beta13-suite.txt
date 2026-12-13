@@ -1,0 +1,10 @@
+PASS actual LibraryX, ReaderX, Deluxe-Sync coexist; common LibraryX settings entry
+PASS legacy ZIP ID push to actual loopback server
+PASS normalized FB2 ID used for actual upload; native sidecar unchanged
+PASS pull reads both IDs and applies exact legacy XPointer on native CREngine
+PASS real full backup includes all 3 loaded modules, native settings, actual fonts and local data
+PASS verified archive staged; real native restart will restore after device flush
+PASS TOTAL 6
+PASS final packaged suite native restart exit 85 and settings restored after Device:exit
+OK
+/home/admin/work/readerx-beta13-suite-qa/config/koreader/readerx-backups/koreader-20261213-232127-735496e74e19fe6b93f39790.zip

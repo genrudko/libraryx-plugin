@@ -40,6 +40,7 @@ function Bridge:changed()
 end
 function Bridge:start(server,doc,kind,progress)
     if self.closed or not self:matches(server,doc) then return end
+    self.identity_error=nil
     self.seq=self.seq+1
     local t={id=self.seq,server=server.id,document=doc,kind=kind,progress=progress,started=self.now()}
     self.pending[t.id]=t;self:changed()
@@ -58,6 +59,15 @@ function Bridge:finish(t,ok,status,body)
         end
         if type(data)=="table" then
             result=(data.progress~=nil or data.percentage~=nil or data.timestamp~=nil) and "received" or "empty"
+        end
+    end
+    if t.operation and t.kind=="pull" then
+        local op=t.operation
+        op.pull_states=op.pull_states or {}
+        local previous=op.pull_states[t.server]
+        local rank={received=3,empty=2,error=1}
+        if not previous or rank[result]>rank[previous.state] then
+            op.pull_states[t.server]={id=t.id,state=result,progress=t.progress,document=t.document}
         end
     end
     local prev=self.last[t.server]
@@ -161,7 +171,7 @@ function Bridge:wrapClient(client,server)
                 if not good or not token then return original(c,username,userkey,value,callback,...) end
                 local op=me.capture
                 if op and op.kind~=(push and "push" or "pull") then op=nil end
-                if op and op.expected[server.id] then op.pending=op.pending+1
+                if op and op.expected[server.id] then op.pending=op.pending+1;token.operation=op
                 else op=nil end
                 return original(c,username,userkey,value,function(ok,status,body,...)
                     pcall(me.finish,me,token,ok,status,body)
@@ -214,6 +224,13 @@ function Bridge:completePush(op,reason)
         self.owner.pull_status=nil
     end
     if self.operation==op then self.operation=nil end
+    if op.kind=="pull" and op.pull_states then
+        for id,state in pairs(op.pull_states) do
+            local last=self.last[id]
+            if last then state.id=math.max(last.id,state.id) end
+            self.last[id]=state
+        end
+    end
     local ok,total=0,0
     for id in pairs(op.expected) do total=total+1;if op.results[id] then ok=ok+1 end end
     pcall(op.done,not reason and total>0 and ok==total,ok,total,reason)
@@ -272,6 +289,7 @@ function Bridge:state()
         end
     end
     if queued then return "queued" end
+    if self.identity_error then return "error" end
     local current=call(self.owner,"getCurrentProgress")
     local counts={}
     for _,s in ipairs(enabled) do

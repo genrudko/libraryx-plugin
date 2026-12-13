@@ -33,6 +33,7 @@ function R:init()
     self.show_sync=setting("show_sync",true)
     local interval=tonumber(setting("sync_interval",0)) or 0
     self.sync_interval=interval==interval and math.max(0,math.min(120,math.floor(interval))) or 0
+    self.fb2_compat=setting("fb2_compat",false)==true
     self.energy_sync_mode=setting("energy_sync_mode","normal")=="quiet" and "quiet" or "normal"
     self.sync_wifi_mode=setting("sync_wifi_mode","online")
     if self.sync_wifi_mode~="temporary" and self.sync_wifi_mode~="leave_on" then self.sync_wifi_mode="online" end
@@ -176,12 +177,19 @@ function R:statusRefresh()
 end
 function R:attachSync()
     if not self.sync_bridge then
-        self.sync_bridge=Sync.attach(Sync.find(self.ui),function() self:statusRefresh() end)
+        local owner=Sync.find(self.ui)
+        self.sync_bridge=Sync.attach(owner,function() self:statusRefresh() end)
+        if self.sync_bridge then
+            self.sync_identity=require("readerxidentity").attach(owner,function() return self.fb2_compat end,function()
+                self.sync_bridge.identity_error=true;self:statusRefresh()
+            end)
+        end
     end
 end
 function R:detachSync()
     if self.sync_control then self.sync_control:stop("closed") end
     if self.sync_bridge then self.sync_bridge:close();self.sync_bridge=nil end
+    if self.sync_identity then self.sync_identity:close();self.sync_identity=nil end
 end
 function R:canEnergySync()
     return self.sync_control and self.sync_control:canEnergy() and (self.energy_sync_mode~="quiet" or self.sync_control:canQuietWifi())
@@ -195,6 +203,14 @@ function R:setSyncInterval(minutes)
     save("sync_interval",self.sync_interval)
     self.sync_control:baseline()
     self.sync_control:arm()
+end
+function R:setFB2Compat(enabled)
+    if self.sync_bridge and self.sync_bridge:isBusy() then return false end
+    self.fb2_compat=enabled==true;save("fb2_compat",self.fb2_compat)
+    if self.sync_bridge then self.sync_bridge.sent={};self.sync_bridge.last={};self.sync_bridge.identity_error=nil end
+    if self.sync_control then self.sync_control:baseline() end
+    self:statusRefresh()
+    return true
 end
 function R:setEnergySyncMode(mode)
     self.energy_sync_mode=mode=="quiet" and "quiet" or "normal"

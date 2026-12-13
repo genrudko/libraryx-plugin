@@ -1,0 +1,51 @@
+manual_energy_qa
+PASS quiet manual push works with automatic sync off and interval zero
+PASS quiet manual pull preserves prompt strategy without popup
+PASS explicit review opens native pull card
+PASS quiet pull applies through native silent strategy
+PASS failed quiet pull returns error indicator, no modal
+PASS empty remote result no navigation or popup
+PASS ordinary pull shows native result card and turns Wi-Fi off
+PASS ordinary manual push retains prior notification
+PASS already online quiet button still turns Wi-Fi off after success
+PASS manual mode and periodic Wi-Fi policy independent
+PASS TOTAL 10
+quiet_sync_qa
+PASS quiet mode persisted
+PASS periodic connection uses native restore not scanning dialog
+PASS real HTTP confirmed before quiet radio off; no UI show
+PASS unchanged does not wake radio
+PASS existing Wi-Fi stays on
+PASS leave-on success keeps radio
+PASS quiet HTTP failure restores radio; footer only
+PASS zero interval stops scheduling
+PASS TOTAL 8
+sync_control_qa
+PASS real ReaderX interval setting saved; timer armed
+PASS offline interval does not turn on Wi-Fi
+PASS real quick-panel energy button starts radio session without early push
+PASS actual HTTP request begins only after connection
+PASS HTTP 200 received before radio switched off
+PASS unchanged position skipped
+PASS periodic changed position sent online; Wi-Fi left alone
+PASS Deluxe-Sync auto-sync off suppresses periodic sending
+PASS HTTP 401 not marked successful, existing Wi-Fi preserved
+PASS HTTP failure queues through Deluxe-Sync, temporary radio restored
+PASS zero interval stops timer
+PASS TOTAL 11
+deluxe_sync_qa
+PASS original plugin loaded and Russian catalog selected
+PASS three assignable Deluxe-Sync icons enabled
+PASS real quick-panel push starts HTTP request
+PASS HTTP 200 confirms current position sent
+PASS three radio states and footer icons render (simulated hardware)
+PASS changed local position no longer marked sent
+PASS remote record fetched; not marked applied
+PASS empty server response distinguished
+PASS HTTP 401 produces error
+PASS failed HTTP push enters original Deluxe-Sync queue
+PASS original queue retry confirms sent
+PASS toggle uses original auto-sync setting
+PASS indicators can be hidden independently
+PASS disabled action without enabled server; observer detached
+PASS TOTAL 14

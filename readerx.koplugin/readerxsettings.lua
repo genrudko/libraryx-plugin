@@ -207,8 +207,22 @@ function C:page(frame,v)
   nav("zones",t("Зоны касания","Tap zones"),"zones",nil,t("Назначения, размеры, проверка","Assignments, sizes, test"),z~=nil,nil,"settings_zones")
   nav("quick",t("Быстрая панель","Quick panel"),"quick",nil,t("Кнопки, ряды, внешний вид","Buttons, rows and appearance"),z~=nil,nil,"settings_quick")
   nav("sync",t("Синхронизация","Synchronization"),"sync",nil,t("Автоматический обмен, Wi-Fi, серверы","Auto-sync, Wi-Fi, servers"),nil,nil,"settings_sync")
-  nav("profiles",t("Профили и обслуживание","Profiles and maintenance"),"profiles",nil,t("Сохранение, архивы, сброс","Save, archives, reset"),self:integratedStyles(),nil,"settings_profiles")
-  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.12",nil,nil,"book_info")
+  nav("profiles",t("Профили и обслуживание","Profiles and maintenance"),self:integratedStyles() and "profiles" or "full_backup",nil,t("Сохранение, архивы, сброс","Save, archives, reset"),nil,nil,"settings_profiles")
+  if r.ui.libraryx then nav("libraryx",t("Библиотека LibraryX","LibraryX library"),"libraryx",nil,t("Каталог, папки, настройки библиотеки","Catalog, folders, library settings"),nil,nil,"library") end
+  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.13",nil,nil,"book_info")
+ elseif route=="libraryx" and r.ui.libraryx then
+  title="LibraryX"
+  local lx=r.ui.libraryx
+  action("library_open",t("Открыть библиотеку","Open library"),function()
+   self:forceClose();lx:openLibrary()
+  end)
+  action("library_folder",t("Папка библиотеки","Library folder"),function() lx:chooseLibraryRoot() end)
+  action("library_scan",t("Обновить библиотеку","Update library"),function() self:forceClose();lx:scanLibrary(false) end)
+  action("library_settings",t("Настройки библиотеки","Library settings"),function()
+   local menu={};lx:addToMainMenu(menu)
+   local entry=menu.libraryx_settings
+   if entry then v:push("external",{title="LibraryX",items=entry.sub_item_table_func() or {}}) end
+  end)
  elseif route=="layout" then
   title=t("Интерфейс чтения","Reading interface")
   toggle("enabled",t("Колонтитулы ReaderX","ReaderX reading layout"),r.enabled,function(x) r.enabled=x;save("enabled",x);r:sync() end,t("В постраничном режиме FB2/EPUB и других поддерживаемых книг","In paginated supported books"))
@@ -447,6 +461,20 @@ function C:page(frame,v)
   local quiet=r.sync_control:canQuietWifi()
   choice("wifi_mode",t("Управление Wi-Fi","Wi-Fi behavior"),r.sync_wifi_mode,modes,function(x) r:setSyncWifiMode(x) end,
    not quiet and t("Тихое подключение доступно на Kindle.","Silent connection is available on Kindle.") or nil)
+  section(t("ИДЕНТИФИКАЦИЯ КНИГ","BOOK IDENTITY"))
+  row("fb2_compat",t("Совместимость FB2 и FB2.ZIP","FB2 / FB2.ZIP compatibility"),{toggle=r.fb2_compat,enabled=r.sync_identity~=nil,
+   desc=t("По содержимому FB2; старый ZIP-прогресс доступен при получении.","Use FB2 content; legacy ZIP progress remains available on pull."),
+   action=function()
+    if r.fb2_compat then if not r:setFB2Compat(false) then self:info(t("Дождись завершения текущего обмена.","Finish the current sync first.")) end;v:refresh()
+    elseif r.sync_interval>0 or (p and p.store.data.settings.auto_sync==true) then
+     self:info(t("Перед включением отключи автосинхронизацию документов и периодическую отправку. Получи и проверь позицию, затем можешь включить их обратно.","Disable automatic sync and periodic push before enabling. Pull and review first, then re-enable them."))
+    else self:confirm(t("На обоих устройствах выбери сопоставление по содержимому. Сначала получи позицию и выбери нужную, затем отправляй. Старые серверные записи не удаляются.","Use content matching on both devices. Pull and review first, then push. Old server records are not deleted."),function() if not r:setFB2Compat(true) then self:info(t("Дождись завершения текущего обмена.","Finish the current sync first.")) end end) end
+   end})
+  if r.fb2_compat and r.sync_identity then
+   local id,old=r.sync_identity:ids()
+   if r.sync_identity.error then note("fb2_error",t("Обычный идентификатор ZIP","Native ZIP identity"),t("Архив не подходит для нормализации.","Archive is not eligible for normalization."))
+   elseif id and old and id~=old then note("fb2_id",t("FB2-идентификатор","FB2 identity"),id) end
+  end
   section(t("РУЧНОЕ УПРАВЛЕНИЕ","MANUAL SYNC"))
   action("push",t("Отправить позицию","Push progress"),function() r.ui:handleEvent(Event:new("DeluxeSyncPushProgress")) end,nil,Sync.available(r.ui,"deluxe_push"))
   action("pull",t("Получить позицию","Pull progress"),function() r.ui:handleEvent(Event:new("DeluxeSyncPullProgress")) end,nil,Sync.available(r.ui,"deluxe_pull"))
@@ -538,6 +566,7 @@ function C:page(frame,v)
   section(t("АРХИВЫ","ARCHIVES"))
   action("export",t("Создать архив оформления","Export style archive"),function() dofile(s.path.."/portable_ui.lua").export(s);v:refresh() end)
   nav("archives",t("Восстановить из архива","Restore from archive"),"archives")
+  nav("full_backup",t("Полный бэкап KOReader","Full KOReader backup"),"full_backup",nil,t("Настройки, шрифты и наши три плагина","Settings, fonts and our three plugins"))
   if self:styleReady() then
    section(t("СБРОС","RESET"))
    action("reset_book",t("Сбросить профиль книги","Reset book style"),function()
@@ -547,6 +576,55 @@ function C:page(frame,v)
     self:confirm(t("Удалить общий профиль и профиль этой книги? Именованные профили останутся.","Remove global and current book styles? Named profiles remain."),function() s:_clear_global_and_book() end)
    end)
   end
+ elseif route=="full_backup" then
+  title=t("Полный бэкап KOReader","Full KOReader backup")
+  local B=require("readerxbackup")
+  local roots=B.roots(r.ui.libraryx)
+  note("backup_scope",t("Локальная резервная копия","Local backup"),t("ZIP: настройки, шрифты, профили, LibraryX, ReaderX и Deluxe-Sync. Боковые файлы .sdr в папке LibraryX входят; сами книги и .sdr вне неё — нет.","ZIP: settings, fonts, profiles, LibraryX, ReaderX and Deluxe-Sync. Sidecars inside the LibraryX folder are included; books and sidecars outside it are excluded."))
+  action("create_full",t("Создать полный бэкап","Create full backup"),function()
+   self:confirm(t("Архив не зашифрован и может содержать пароли и токены. Храни его локально. Создать?","The archive is not encrypted and may contain passwords and tokens. Keep it private. Create?"),function()
+    local ok,path,n,size=pcall(function()
+     r.ui:saveSettings()
+     return B.create(roots)
+    end)
+    if ok then self:info(t("Бэкап создан и проверен: ","Backup created and verified: ")..path.."\n"..n..t(" файлов"," files").." · "..string.format("%.1f MiB",size/1048576))
+    else self:info(t("Ошибка бэкапа: ","Backup failed: ")..tostring(path)) end
+   end)
+  end)
+  nav("full_backups",t("Восстановить полный бэкап","Restore full backup"),"full_backups")
+  local ok,folder=pcall(B.folder,roots)
+  note("backup_folder",t("Папка архивов","Backup folder"),tostring(folder))
+  action("restore_report",t("Результат последнего восстановления","Last restore result"),function()
+   local f=io.open(B.folder(roots).."/last-restore.txt","r")
+   if f then local s=f:read(4096);f:close();self:info(s or "") else self:info(t("Нет отчёта.","No report.")) end
+  end)
+ elseif route=="full_backups" then
+  title=t("Полные бэкапы","Full backups")
+  local B=require("readerxbackup");local roots=B.roots(r.ui.libraryx)
+  local ok,names=pcall(B.list,roots)
+  if not ok then note("error",t("Ошибка доступа","Access error"),tostring(names))
+  else
+   if #names==0 then note("empty",t("Нет архивов","No backups")) end
+   for i,name in ipairs(names) do nav("full:"..i,name,"full_restore",{name=name}) end
+  end
+ elseif route=="full_restore" then
+  title=t("Восстановление","Restore")
+  local B=require("readerxbackup");local roots=B.roots(r.ui.libraryx)
+  note("archive",a.name)
+  note("restore_warn",t("Только доверенные архивы","Trusted archives only"),t("Файлы настроек и плагинов будут заменены после выхода. Лишние файлы не удаляются. Сначала создаётся страховочный бэкап.","Settings and plugin files will be replaced after exit. Extra files remain. A safety backup is created first."))
+  action("restore_full",t("Восстановить и перезапустить","Restore and restart"),function()
+   if r.styles and r.styles.preview_active then return self:info(t("Сначала сохрани или отмени изменения оформления.","Save or discard style changes first.")) end
+   self:confirm(t("Восстановить архив? Настройки и код могут содержать исполняемые Lua-файлы. Используй только свой доверенный бэкап.","Restore this backup? Settings and plugins may contain executable Lua. Use only your trusted backup."),function()
+    local ok,plan=pcall(B.prepare,roots,a.name)
+    if not ok then return self:info(t("Архив не восстановлен: ","Restore failed: ")..tostring(plan)) end
+    r.ui:saveSettings();B.schedule(plan)
+    self:forceClose()
+    UI:nextTick(function()
+     if Device:canRestart() then UI:broadcastEvent(Event:new("Restart"))
+     else UI:broadcastEvent(Event:new("Exit",function() UI:quit(0) end)) end
+    end)
+   end,t("Восстановить","Restore"))
+  end)
  elseif route=="named" and s then
   title=t("Именованные профили","Named profiles")
   local names=s.named_profiles and s.named_library.names(s.named_profiles) or {}
@@ -595,7 +673,7 @@ function C:page(frame,v)
   else note("invalid",t("Архив повреждён или недоступен","Archive missing or invalid")) end
  elseif route=="about" then
   title=t("О ReaderX","About ReaderX")
-  note("version","ReaderX 1.0.0-beta.12",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("version","ReaderX 1.0.0-beta.13",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
   note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
   note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
  else

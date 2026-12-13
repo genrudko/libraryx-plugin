@@ -208,7 +208,7 @@ function CrossReaderZones:settingsQuickLabel(action)
 end
 function CrossReaderZones:_quickAvailable(action)
     if action=="readerx_settings" or action=="edit_panel" then return self.readerx and self.readerx.openSettings~=nil end
-    if action=="sync_settings" and self.readerx and self.readerx.openSettings then return true end
+    if (action=="sync_settings" or action=="backup_settings") and self.readerx and self.readerx.openSettings then return true end
     if action=="deluxe_push" or action=="deluxe_pull" or action=="deluxe_auto" then return require("readerxsync").available(self.ui,action) end
     if action=="none" then return false end
     if action=="frontlight" or action=="light_toggle" then return Device:hasFrontlight() end
@@ -372,6 +372,7 @@ function CrossReaderZones:_dispatch(action,pos)
         if action=="readerx_settings" then return self.readerx:openSettings() end
         if action=="edit_panel" then return self.readerx:openSettings("quick") end
         if action=="sync_settings" then return self.readerx:openSettings("sync") end
+        if action=="backup_settings" then return self.readerx:openSettings("full_backup") end
         if action=="visual_styles" then return self.readerx:openSettings("text") end
     end
     if action=="edit_panel" then return self:_showQuickMenuEditor() end

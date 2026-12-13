@@ -39,7 +39,7 @@ G_reader_settings={readSetting=function(_,k) if k=='language' then return 'ru' e
 local from_ui=assert(UI.export({global_profile=Styles.DEFAULT,named_profiles=library}))
 assert(FS.read(path,from_ui))
 assert(shown[#shown].text:find(dir,1,true))
-assert(shown[#shown].text:find(expect_fat and 'Накопитель FAT' or 'Не зашифрован',1,true))
+assert(shown[#shown].text:find(expect_fat and 'Накопитель:' or 'Не зашифрован',1,true))
 assert(#FS.list(path)==3)
 -- Failures must show a reason, not pretend that an archive exists.
 package.loaded['datastorage'].getSettingsDir=function() return './missing' end

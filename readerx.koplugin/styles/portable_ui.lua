@@ -57,8 +57,8 @@ function P.export(owner)
     end
     notify(tr('CRPREF1 archive created:', 'Архив CRPREF1 создан:')..
         '\n'..folder..'/'..name..'\n\n'..
-        (fat and tr('FAT storage: no per-file privacy. The archive contains no credentials.',
-            'Накопитель FAT: индивидуальные права доступа недоступны. Архив не содержит учётных данных.')
+        (fat and tr('Storage does not guarantee per-file privacy. The archive contains no credentials.',
+            'Накопитель: индивидуальные права доступа не гарантируются. Архив не содержит учётных данных.')
         or tr('Local file with restricted permissions. Not encrypted.',
             'Локальный файл с ограниченными правами доступа. Не зашифрован.')))
     return name
