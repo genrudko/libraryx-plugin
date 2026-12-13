@@ -5,7 +5,23 @@ local LEGACY_CARDS_KEY = "libraryx_cards_per_page"
 
 local specs = {
     language = { key = PREFIX .. "language", default = "system" },
+    navigation_state = { key = PREFIX .. "navigation_state", default = {version=1,frames={}} },
+    first_letter_threshold = { key=PREFIX.."first_letter_threshold", default=512 },
+    filter_list = { key=PREFIX.."filter_list", default=true },
+    tap_read = { key=PREFIX.."tap_read", default=false },
+    library_page_limit = { key=PREFIX.."library_page_limit", default=250 },
+    folder_bookmarks = {key=PREFIX.."folder_bookmarks",default={}},
+    category_names = {key=PREFIX.."category_names",default={}},
+    scan_aliases = {key=PREFIX.."scan_aliases",default=false},
+    aliases_path = {key=PREFIX.."aliases_path",default=""},
+    scan_simple = {key=PREFIX.."scan_simple",default=false},
+    scan_hidden = {key=PREFIX.."scan_hidden",default=false},
+    scan_nomedia = {key=PREFIX.."scan_nomedia",default=false},
+    scan_exclude = {key=PREFIX.."scan_exclude",default=""},
+    hide_duplicates = {key=PREFIX.."hide_duplicates",default=false},
+    cyrillic_first = {key=PREFIX.."cyrillic_first",default=false},
     catalog_filters = { key = PREFIX .. "catalog_filters", default = {} },
+    tile_preference = {key=PREFIX.."tile_preference",default=false},
     view_mode = { key = PREFIX .. "view_mode", default = "metadata" },
     list_density = { key = PREFIX .. "list_density", default = "auto" },
     list_font_scale = { key = PREFIX .. "list_font_scale", default = 100, min = 80, max = 120 },
@@ -32,6 +48,25 @@ end
 
 local function normalize(name, value)
     local spec = assert(specs[name], "unknown LibraryX setting: " .. tostring(name))
+    if name == "navigation_state" then return require("libraryxnav").normalize(value) end
+    if name == "first_letter_threshold" then
+        local n=tonumber(value)
+        return (n==-1 or n==512 or n==2048 or n==16384) and n or 512
+    end
+    if name=="library_page_limit" then
+        local n=tonumber(value) or 250
+        return math.max(25,math.min(10000,math.floor(n)))
+    end
+    if name=="folder_bookmarks" or name=="category_names" then
+        local out={}
+        if type(value)=="table" then
+            for k,v in pairs(value) do
+                if type(k)=="string" and (name=="folder_bookmarks" and v==true or name=="category_names" and type(v)=="string" and v~="") then out[k]=v end
+            end
+        end
+        return out
+    end
+    if name=="scan_exclude" or name=="aliases_path" then return type(value)=="string" and value or "" end
     if name == "catalog_filters" then return require("libraryxfilters").normalize(value) end
     if name == "view_mode" then
         return (value == "tile" or value == "simple") and value or "metadata"

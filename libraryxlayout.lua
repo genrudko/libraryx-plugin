@@ -19,15 +19,16 @@ function M.make(w,h,kind,mode,density,scale,root)
     local content_x=margin+px(5)
     local content_w=track_x-content_x-px(2)
     local available=math.max(1,bottom-top)
-    local base=kind=="books" and (mode=="tile" and 215 or mode=="simple" and 80 or 126) or (kind=="choice" and 60 or 80)
-    local cols=kind=="books" and mode=="tile" and math.max(2,math.floor(content_w/px(165))) or 1
+    local booklike=kind=="books" or kind=="mixed"
+    local base=booklike and (mode=="tile" and 215 or mode=="simple" and 80 or 126) or (kind=="choice" and 60 or mode=="tile" and 190 or 80)
+    local cols=kind~="choice" and mode=="tile" and math.max(2,math.floor(content_w/px(165))) or 1
     local rows=math.max(1,math.floor((available+px(4))/px(base)))
-    if kind=="books" and mode~="tile" and tonumber(density) then
+    if booklike and mode~="tile" and tonumber(density) then
         rows=clamp(math.floor(tonumber(density)),3,10)
     end
     rows=math.max(1,math.min(rows,math.floor(available/px(32))))
     local step=math.min(px(base),math.floor(available/rows))
-    if kind=="books" and mode~="tile" and tonumber(density) then
+    if booklike and mode~="tile" and tonumber(density) then
         step=math.floor(available/rows)
     end
     return {w=w,h=h,px=px,unit=unit,margin=margin,rail=rail,rail_x=rail_x,track_x=track_x,

@@ -15,7 +15,7 @@ assert(ui:find('on_favorites=function() self:showFavoriteDialog(full) end',1,tru
 assert(ui:find('text=L("delete_book")',1,true))
 assert(ui:find('text=L("favorites")',1,true))
 assert(ui:find("util.splitToArray(book.authors",1,true))
-assert(ui:find('mandatory = L("go_to_catalog")',1,true))
+assert(ui:find('self:showFolder(Catalog.dirname(book.path)',1,true))
 
 local details=slurp("libraryxbookdetails.lua")
 assert(details:find("ScrollableContainer",1,true))

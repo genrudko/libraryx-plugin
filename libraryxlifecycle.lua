@@ -89,6 +89,26 @@ function Lifecycle.closeAll()
     preserve_next_close = false
 end
 
+function Lifecycle.refreshReadingState(path,time,percent,status)
+    UIManager:nextTick(function()
+        for i=1,tracked_max do
+            local view=tracked[i]
+            if view and not view.closed and view.libraryx_source_books then
+                local changed=false
+                for _,b in ipairs(view.libraryx_source_books) do
+                    if b.path==path then
+                        b.last_read_at=time;b.percent_finished=percent;b.reading_status=status;changed=true
+                    end
+                end
+                if changed and view.updateItems and UIManager:isWidgetShown(view) then
+                    view:updateItems()
+                    if view.onReadingStateChanged then view:onReadingStateChanged() end
+                end
+            end
+        end
+    end)
+end
+
 -- Test-only introspection; harmless in production and avoids exposing the
 -- underlying weak tables.
 function Lifecycle._trackedCount()

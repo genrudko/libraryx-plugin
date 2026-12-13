@@ -22,7 +22,7 @@ local util=require("util")
 local Settings=require("libraryxsettings")
 local L=require("libraryxi18n").t
 local KOReaderMenu=require("libraryxkoreadermenu")
-local BookDetails=Surface:extend{covers_fullscreen=true,stop_events_propagation=true}
+local BookDetails=Surface:extend{kind="details",covers_fullscreen=true,stop_events_propagation=true}
 local function rect(x,y,w,h) return {x=x,y=y,w=w,h=h} end
 local function present(x) return x and x~="" end
 

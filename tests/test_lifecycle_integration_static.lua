@@ -23,7 +23,7 @@ assert(main:find('Lifecycle.closeAll()', 1, true))
 
 assert(ui:find('Lifecycle.markReaderLaunch()', 1, true))
 local _, launch_count = ui:gsub('Lifecycle%.markReaderLaunch%(%s*%)', '')
-assert(launch_count == 2, 'both LibraryX reader launch paths must mark provenance')
+assert(launch_count == 1 and ui:find("self:openBook(nil,full)",1,true), 'both reader launch paths share provenance')
 local _, track_count = ui:gsub('Lifecycle%.track%(', '')
 assert(track_count >= 4, 'all persistent LibraryX views must be lifecycle-tracked')
 assert(slurp('libraryxchoices.lua'):find('Lifecycle.track(view)',1,true))

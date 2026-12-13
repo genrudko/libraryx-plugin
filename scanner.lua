@@ -12,23 +12,25 @@ local function join(dir, name)
     return dir .. "/" .. name
 end
 
-local function walk(root, on_file, should_cancel)
+local function walk(root, on_file, should_cancel, opts)
     local function visit(dir)
         if should_cancel and should_cancel() then
             return false
         end
+        if opts.respect_nomedia and lfs.attributes(join(dir,".nomedia")) then return true end
         local ok, iter, state = pcall(lfs.dir, dir)
         if not ok then
             return nil, iter
         end
         for name in iter, state do
-            if name ~= "." and name ~= ".." then
+            if name ~= "." and name ~= ".." and (opts.include_hidden or name:sub(1,1)~=".") then
                 if should_cancel and should_cancel() then
                     return false
                 end
                 local path = join(dir, name)
                 local attrs = lfs.attributes(path)
-                if attrs then
+                local symlink=lfs.symlinkattributes and lfs.symlinkattributes(path,"mode")
+                if attrs and symlink~="link" then
                     if attrs.mode == "directory" then
                         local child_ok, child_err = visit(path)
                         if child_ok == nil then return nil, child_err end
@@ -75,16 +77,23 @@ function Scanner:scanRoot(root_path, opts)
     local fingerprints = self.repo.getFingerprintMap
         and self.repo:getFingerprintMap(root_path) or {}
 
+    local excluded={}
+    for ext in tostring(opts.exclude_extensions or ""):lower():gmatch("[^%s,;]+") do excluded[ext:gsub("^%.","")]=true end
+    local core={zip=true,rar=true,fbz=true,fb2=true,fb3=true,epub=true,prc=true,pdb=true,mobi=true,azw=true,azw3=true}
     local walk_ok, walk_err = walk(root_path, function(path, file_attrs)
         stats.visited = stats.visited + 1
-        if not DocumentRegistry:hasProvider(path) then
+        local ext=path:lower():match("%.([^./]+)$")
+        local skip=false
+        for suffix in pairs(excluded) do if path:lower():sub(-#suffix-1)=="."..suffix then skip=true;break end end
+        if skip or not ext or (not core[ext] and not opts.simple_types) or (file_attrs.size or 0)<=0 or not DocumentRegistry:hasProvider(path) then
             stats.unsupported = stats.unsupported + 1
             return
         end
 
-        local fingerprint = opts.force_reindex and nil
-            or fingerprints[path]
-            or (not self.repo.getFingerprintMap and self.repo:getFingerprint(path))
+        local fingerprint
+        if not opts.force_reindex then
+            fingerprint=fingerprints[path] or (not self.repo.getFingerprintMap and self.repo:getFingerprint(path))
+        end
         local metadata_current = fingerprint
             and (tonumber(fingerprint.metadata_version) or 0) >= required_metadata_version
         if metadata_current and ScanPlan.sameFingerprint(fingerprint, file_attrs) then
@@ -107,7 +116,7 @@ function Scanner:scanRoot(root_path, opts)
         if opts.on_progress then
             opts.on_progress(stats, path)
         end
-    end, opts.should_cancel)
+    end, opts.should_cancel,opts)
 
     if walk_ok == false then
         stats.cancelled = true

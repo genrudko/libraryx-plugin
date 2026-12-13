@@ -7,7 +7,7 @@ local Geom=require("ui/geometry")
 local Layout=require("libraryxlayout")
 local Surface=require("libraryxsurface")
 local Lifecycle=require("libraryxlifecycle")
-local Popup=Surface:extend{covers_fullscreen=false,stop_events_propagation=true}
+local Popup=Surface:extend{kind="popup",covers_fullscreen=false,stop_events_propagation=true}
 local function rect(x,y,w,h) return {x=x,y=y,w=w,h=h} end
 function Popup:init()
     self.closed=false

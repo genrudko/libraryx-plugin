@@ -52,7 +52,7 @@ function LibraryRepo:upsertBook(book)
                 description=excluded.description,
                 format=excluded.format,
                 active=1,
-                last_read_at=excluded.last_read_at,
+                last_read_at=COALESCE(excluded.last_read_at,books.last_read_at),
                 percent_finished=excluded.percent_finished,
                 reading_status=excluded.reading_status;
         ]])
@@ -143,14 +143,13 @@ function LibraryRepo:touchUnchanged(path, attrs, scan_token, scanned_at, read_st
     local db = self.storage:open()
     local stmt = db:prepare([[
         UPDATE books
-        SET filesize=?, filemtime=?, scanned_at=?, scan_token=?, active=1,
-            last_read_at=?, percent_finished=?, reading_status=?
+        SET filesize=?, filemtime=?, scan_token=?, active=1,
+            last_read_at=COALESCE(?,last_read_at), percent_finished=?, reading_status=?
         WHERE path=?;
     ]])
     step_done(stmt,
         tonumber(attrs.size) or 0,
         tonumber(attrs.modification) or 0,
-        scanned_at,
         scan_token,
         read_state.last_read_at,
         read_state.percent_finished,
@@ -361,7 +360,7 @@ function LibraryRepo:listBooksByAuthor(author_id)
                     WHERE bg2.book_id=b.id
                     ORDER BY g.name
                 ) y
-            ), '') AS genres
+            ), '') AS genres, b.scanned_at
         FROM books b
         JOIN book_authors ba ON ba.book_id=b.id
         WHERE b.active=1 AND ba.author_id=?
@@ -376,7 +375,7 @@ function LibraryRepo:listBooksByAuthor(author_id)
             filesize=tonumber(row[8]), last_read_at=tonumber(row[9]),
             percent_finished=tonumber(row[10]), reading_status=row[11],
             filemtime=tonumber(row[12]), added_at=tonumber(row[13]),
-            authors=row[14] or "", genres=row[15] or "",
+            authors=row[14] or "", genres=row[15] or "", scanned_at=tonumber(row[16]),
         }
     end)
 end
@@ -390,7 +389,7 @@ function LibraryRepo:listBooksBySeries(series)
         SELECT
             id, path, title, series, series_index, language,
             format, filesize, last_read_at, percent_finished,
-            reading_status, filemtime, added_at
+            reading_status, filemtime, added_at, scanned_at
         FROM books
         WHERE active=1 AND series=?
         ORDER BY CASE WHEN series_index IS NULL THEN 1 ELSE 0 END,
@@ -405,7 +404,7 @@ function LibraryRepo:listBooksBySeries(series)
             filesize=tonumber(row[8]), last_read_at=tonumber(row[9]),
             percent_finished=tonumber(row[10]), reading_status=row[11],
             filemtime=tonumber(row[12]), added_at=tonumber(row[13]),
-            authors="", genres="",
+            authors="", genres="", scanned_at=tonumber(row[14]),
         }
     end)
 
@@ -473,7 +472,7 @@ function LibraryRepo:listBooksByFolder(folder)
                     WHERE bg2.book_id=b.id
                     ORDER BY g.name
                 ) y
-            ), '') AS genres
+            ), '') AS genres, b.scanned_at
         FROM books b
         WHERE b.active=1 AND b.directory=?
         ORDER BY b.sort_title, b.title;
@@ -486,7 +485,7 @@ function LibraryRepo:listBooksByFolder(folder)
             filesize=tonumber(row[8]), last_read_at=tonumber(row[9]),
             percent_finished=tonumber(row[10]), reading_status=row[11],
             filemtime=tonumber(row[12]), added_at=tonumber(row[13]),
-            authors=row[14] or "", genres=row[15] or "",
+            authors=row[14] or "", genres=row[15] or "", scanned_at=tonumber(row[16]),
         }
     end)
 end
@@ -517,7 +516,7 @@ function LibraryRepo:listRecent(limit)
                     WHERE bg2.book_id=b.id
                     ORDER BY g.name
                 ) y
-            ), '') AS genres
+            ), '') AS genres, b.scanned_at
         FROM books b
         WHERE b.active=1 AND b.last_read_at IS NOT NULL
         ORDER BY b.last_read_at DESC
@@ -531,7 +530,7 @@ function LibraryRepo:listRecent(limit)
             filesize=tonumber(row[8]), last_read_at=tonumber(row[9]),
             percent_finished=tonumber(row[10]), reading_status=row[11],
             filemtime=tonumber(row[12]), added_at=tonumber(row[13]),
-            authors=row[14] or "", genres=row[15] or "",
+            authors=row[14] or "", genres=row[15] or "", scanned_at=tonumber(row[16]),
         }
     end)
 end
@@ -578,7 +577,7 @@ function LibraryRepo:getBookDetails(book_id)
                     WHERE bg.book_id=b.id
                     ORDER BY g.name
                 ) y
-            ), '') AS genres
+            ), '') AS genres, b.scanned_at
         FROM books b
         WHERE b.id=? AND b.active=1
         LIMIT 1;
@@ -623,7 +622,7 @@ function LibraryRepo:listCatalogBooks(limit, offset)
                     WHERE bg2.book_id=b.id
                     ORDER BY g.name
                 ) y
-            ), '') AS genres
+            ), '') AS genres, b.scanned_at
         FROM books b
         WHERE b.active=1
         ORDER BY b.id
@@ -637,7 +636,7 @@ function LibraryRepo:listCatalogBooks(limit, offset)
             filesize=tonumber(row[8]), last_read_at=tonumber(row[9]),
             percent_finished=tonumber(row[10]), reading_status=row[11],
             filemtime=tonumber(row[12]), added_at=tonumber(row[13]),
-            authors=row[14] or "", genres=row[15] or "",
+            authors=row[14] or "", genres=row[15] or "", scanned_at=tonumber(row[16]),
         }
     end)
 end
@@ -736,7 +735,7 @@ function LibraryRepo:listFavoriteBooks(slug)
             SELECT g.name AS name FROM book_genres bg2
             JOIN genres g ON g.id=bg2.genre_id
             WHERE bg2.book_id=b.id ORDER BY g.name
-        ) y),'') AS genres
+        ) y),'') AS genres, b.scanned_at
         FROM books b WHERE ]]..where..[[
         ORDER BY b.sort_title,b.title,b.id;]]))
     if name then stmt:reset():bind(name) end
@@ -747,7 +746,7 @@ function LibraryRepo:listFavoriteBooks(slug)
             filesize=tonumber(row[8]),last_read_at=tonumber(row[9]),
             percent_finished=tonumber(row[10]),reading_status=row[11],
             filemtime=tonumber(row[12]),added_at=tonumber(row[13]),
-            authors=row[14] or "",genres=row[15] or "",
+            authors=row[14] or "",genres=row[15] or "",scanned_at=tonumber(row[16]),
         }
     end)
 end
@@ -757,4 +756,12 @@ function LibraryRepo:deleteBookByPath(path)
     step_done(db:prepare("DELETE FROM books WHERE path=?;"),path)
 end
 
+function LibraryRepo:clearIndex()
+    local db=self.storage:open()
+    db:exec("UPDATE books SET active=0, metadata_version=0;")
+end
+function LibraryRepo:updateReadingState(path,time,percent,status)
+    local db=self.storage:open()
+    step_done(db:prepare([[UPDATE books SET last_read_at=?,percent_finished=?,reading_status=? WHERE path=?;]]),time,percent,status,path)
+end
 return LibraryRepo

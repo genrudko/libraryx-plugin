@@ -114,9 +114,12 @@ function Surface:hold(item)
     return invoke(item.hold_callback or item.callback)
 end
 function Surface:close()
+    if self.current_query then self:applySearch("");return end
     UIManager:close(self)
+    if self.onNavBack then self.onNavBack() end
 end
 function Surface:closeLibrary()
+    if self.onNavChange then self.onNavChange() end
     -- A close icon closes the library navigation stack; the back arrow
     -- closes only the current level.
     if self.onCloseLibrary then self:onCloseLibrary() else self:close() end
@@ -185,8 +188,9 @@ function Surface:header()
     local left=rect(m,m,p(64),b)
     local name=self.root_view and "library" or
         (self.libraryx_header_left_icon=="appbar.menu" and "menu" or "back")
-    self:iconButton(name,left,self.libraryx_header_left_callback or
-        function() if not self.root_view or self.show_back~=false then self:close() end end,true,29)
+    local back=self.libraryx_header_left_callback or function() if self.current_query or not self.root_view or self.show_back~=false then self:close() end end
+    self:iconButton(name,left,back,true,29)
+    self:hit(left,back,function() if self.onRootTap then self:onRootTap() end end)
     local right=rect(g.w-m-p(76),m,p(76),b)
     if self.enable_search~=false then
         self:iconButton("search",right,function()
@@ -200,13 +204,14 @@ function Surface:header()
         self:text(parent,rect(r.x,r.y+g.px(4),r.w,math.floor(b*.40)),12,false,"left",gray)
         self:text(title,rect(r.x,r.y+math.floor(b*.40),r.w,math.floor(b*.55)),16,false,"left")
     else self:text(title,r,16,false,"left") end
+    self:hit(r,back,function() if self.onRootTap then self:onRootTap() end end)
     self:line(rect(m+p(25),g.top-2,g.w-2*m-p(50),math.max(1,p(1))),light)
 end
 function Surface:footer()
     local g=self.g;local p=g.px;local m=g.margin;local y=g.footer_y;local b=g.bar
     local slot=p(78)
     if self.show_more~=false or self.root_view then
-        self:iconButton("more",rect(m,y,slot,b),function()
+        self:iconButton(self.footer_more_icon or "more",rect(m,y,slot,b),function()
             if self.onMoreTap then self:onMoreTap() else self:showViewOptions() end
         end,true,25)
     end
@@ -217,6 +222,7 @@ function Surface:footer()
     local total=self.total_count and self.total_count() or #self.item_table
     local status=self.root_view and tostring(total) or
         string.format("%d–%d / %d",self.first<=self.last and self.first or 0,self.last,#self.item_table)
+    if self.block_total then status=string.format("%d–%d / %d · %d/%d",self.block_first,self.block_last,self.block_count,self.block,self.block_total) end
     self:text(L("sort"),rect(center.x,y+p(5),center.w,p(20)),13,false,"center")
     self:text(label,rect(center.x,y+p(25),center.w,p(20)),14,false,"center")
     self:text(status,rect(center.x,y+p(47),center.w,p(18)),12,false,"center")
@@ -237,6 +243,8 @@ function Surface:footer()
     local lower=rect(rail.x,rail.y+math.floor(rh*.64),rail.w,math.floor(rh*.29))
     self:iconButton("up",upper,function() self:onPrevPage() end,self.page>1,19)
     self:iconButton("down",lower,function() self:onNextPage() end,self.page<self.page_num,19)
+    self:hit(upper,function() self:onPrevPage() end,function() self:onGotoPage(1) end)
+    self:hit(lower,function() self:onNextPage() end,function() self:onGotoPage(self.page_num) end)
     if self.onAlphabetTap then
         -- Optional existing LibraryX alphabet jump: hold the home icon.
         self:hit(rect(rail.x,rail.y,rail.w,p(65)),function()
@@ -261,14 +269,25 @@ function Surface:catalogRow(item,r)
         details=present(details) and (tostring(details)..", "..item.libraryx_subtitle) or item.libraryx_subtitle
     end
     local icon=item.libraryx_outline or "folder"
-    local iw=p(76)
-    self:icon(icon,rect(r.x,r.y,iw,r.h),36)
-    local tx=r.x+iw+p(10);local tw=math.max(1,r.w-iw-p(14))
-    if present(details) then
-        self:text(item.text,rect(tx,r.y+p(2),tw,math.floor(r.h*.45)),18,false,"left",black,true)
-        self:text(tostring(details),rect(tx,r.y+math.floor(r.h*.50),tw,math.floor(r.h*.44)),14,false,"left",gray,true)
+    if self.view_mode=="tile" then
+        local th=math.floor(r.h*.24)
+        local ih=math.floor(r.h*.55)
+        self:text(item.text,rect(r.x+p(4),r.y+p(2),r.w-p(8),th),16,false,"center",black,true)
+        self:icon(icon,rect(r.x+p(3),r.y+th,r.w-p(6),ih),50)
+        if present(details) then self:text(tostring(details),rect(r.x+p(4),r.y+th+ih,r.w-p(8),r.h-th-ih-p(2)),13,false,"center",gray,true) end
+        self:line(rect(r.x+r.w-1,r.y,1,r.h),light)
+        self:line(rect(r.x,r.y+r.h-1,r.w,1),light)
     else
-        self:text(item.text,rect(tx,r.y,tw,r.h),18,false,"left",black,true)
+        local iw=p(76)
+        self:icon(icon,rect(r.x,r.y,iw,r.h),36)
+        local tx=r.x+iw+p(10);local tw=math.max(1,r.w-iw-p(14))
+        if present(details) and self.view_mode~="simple" then
+            self:text(item.text,rect(tx,r.y+p(2),tw,math.floor(r.h*.45)),18,false,"left",black,true)
+            self:text(tostring(details),rect(tx,r.y+math.floor(r.h*.50),tw,math.floor(r.h*.44)),14,false,"left",gray,true)
+        else
+            local suffix=present(details) and "  ("..tostring(details)..")" or ""
+            self:text(item.text..suffix,rect(tx,r.y,tw,r.h),18,false,"left",black,true)
+        end
     end
     self:hit(r,function() self:select(item) end,function() self:hold(item) end)
 end
@@ -282,12 +301,20 @@ function Surface:bookRow(item,r)
     local context=meta.card_context or ""
     if present(genres) then context=(present(context) and context..", " or "")..genres end
     local series=b.series
-    if present(series) then context=(present(context) and context..", " or "")..series end
+    if present(series) and not context:find(series,1,true) then context=(present(context) and context..", " or "")..series end
     local progress=tonumber(b.percent_finished)
     local progress_label=progress and string.format("%d%%",math.floor(math.max(0,math.min(1,progress))*100+.5)) or ""
     local file_info=item.mandatory or ""
     if Settings.showFileInfo() and present(b.format) then file_info=b.format:upper().." "..file_info end
-    if progress_label~="" then file_info=file_info.."  "..progress_label end
+    local last_read=tonumber(b.last_read_at)
+    local read_info=progress_label
+    if last_read and last_read>0 then
+        local date=os.date("%Y-%m-%d",last_read)
+        if date==os.date("%Y-%m-%d") then date=L("today").." "..os.date("%H:%M",last_read)
+        elseif date==os.date("%Y-%m-%d",os.time()-86400) then date=L("yesterday").." "..os.date("%H:%M",last_read) end
+        local precise=progress and string.format("%.2f%%",math.max(0,math.min(1,progress))*100) or ""
+        read_info=date.." "..precise
+    end
     local fs=g.font_scale
     local small=14*fs
     local normal=18*fs
@@ -302,7 +329,7 @@ function Surface:bookRow(item,r)
         local ty=cover.y+cover.h-overlay
         self:text(author,rect(cover.x+p(3),ty,cover.w-p(6),math.floor(overlay/3)),small,false,"left",white)
         self:text(context,rect(cover.x+p(3),ty+math.floor(overlay/3),cover.w-p(6),math.floor(overlay/3)),small,false,"left",white)
-        self:text(Settings.showFileInfo() and tostring(b.format or ""):upper() or "",rect(cover.x+p(3),ty+2*math.floor(overlay/3),cover.w-p(6),math.floor(overlay/3)),12*fs,false,"left",white)
+        self:text(Settings.showFileInfo() and tostring(b.format or ""):upper().." "..progress_label or progress_label,rect(cover.x+p(3),ty+2*math.floor(overlay/3),cover.w-p(6),math.floor(overlay/3)),12*fs,false,"left",white)
         options=rect(r.x+r.w-p(22),r.y+r.h-p(45),p(22),p(45))
         self:line(rect(r.x+r.w-1,r.y,1,r.h),light)
         self:line(rect(r.x,r.y+r.h-1,r.w,1),light)
@@ -311,7 +338,8 @@ function Surface:bookRow(item,r)
         self:icon("book",rect(r.x,r.y,iw,r.h),31)
         local tx=r.x+iw+p(5);local tw=math.max(1,r.x+r.w-p(38)-tx)
         self:text(title,rect(tx,r.y+p(4),tw,math.floor(r.h*.47)),normal,false,"left",black,true)
-        self:text(author,rect(tx,r.y+math.floor(r.h*.50),tw,math.floor(r.h*.40)),small,false,"left",gray,true)
+        self:text(author,rect(tx,r.y+math.floor(r.h*.50),math.floor(tw*.72),math.floor(r.h*.40)),small,false,"left",gray,true)
+        self:text(progress_label,rect(tx+math.floor(tw*.72),r.y+math.floor(r.h*.50),math.ceil(tw*.28),math.floor(r.h*.40)),small,false,"right",gray)
         options=rect(r.x+r.w-p(40),r.y,p(38),r.h)
     else
         local ch=math.max(1,r.h-p(5))
@@ -324,7 +352,9 @@ function Surface:bookRow(item,r)
         local mh=math.max(1,math.floor((r.h-titleh-p(5))/3))
         self:text(author,rect(tx,r.y+titleh,tw,mh),small,false,"left",gray)
         self:text(context,rect(tx,r.y+titleh+mh,tw,mh),small,false,"left",gray)
-        self:text(file_info,rect(tx,r.y+titleh+2*mh,tw,mh),small,false,"left",gray)
+        local lw=read_info~="" and math.floor(tw*.40) or tw
+        self:text(file_info,rect(tx,r.y+titleh+2*mh,lw,mh),small,false,"left",gray)
+        self:text(read_info,rect(tx+lw,r.y+titleh+2*mh,tw-lw,mh),small,false,"right",gray)
         options=rect(r.x+r.w-p(40),r.y+math.floor(r.h*.50),p(38),math.floor(r.h*.50))
     end
     if cover then
@@ -348,18 +378,25 @@ function Surface:showPageDialog()
     require("libraryxlifecycle").track(dialog)
     UIManager:show(dialog); dialog:onShowKeyboard()
 end
-function Surface:showViewOptions()
-    local function change(mode)
-        self.view_mode=mode
-        Settings.set("view_mode",mode)
-        self:updateItems(1)
+function Surface:setViewMode(mode)
+    if mode~="simple" then Settings.set("tile_preference",mode=="tile") end
+    Settings.set("view_mode",mode)
+    for view in UIManager:topdown_widgets_iter() do
+        if not view.closed and (view.kind=="catalog" or view.kind=="books" or view.kind=="mixed") and view.g and view.item_table then
+            view.view_mode=mode
+            view:updateItems()
+        end
     end
+    if self.onNavChange then self.onNavChange() end
+end
+function Surface:showViewOptions(extra)
+    local function change(mode) self:setViewMode(mode) end
     local rows={
         {outline="filter",text=L("data_filters"),callback=function()
             if self.onFiltersTap then self:onFiltersTap() else self:showSearchDialog() end
         end},
         {text=L("show_metadata"),toggle=self.view_mode~="simple",callback=function()
-            change(self.view_mode=="simple" and "metadata" or "simple")
+            change(self.view_mode=="simple" and (Settings.get("tile_preference") and "tile" or "metadata") or "simple")
         end},
         {text=L("view_tile"),toggle=self.view_mode=="tile",disabled=self.view_mode=="simple",
             callback=function() change(self.view_mode=="tile" and "metadata" or "tile") end},
@@ -370,6 +407,7 @@ function Surface:showViewOptions()
     if self.onViewSettings then
         rows[#rows+1]={text=L("settings"),outline="settings",callback=self.onViewSettings}
     end
+    for _,row in ipairs(extra or {}) do rows[#rows+1]=row end
     require("libraryxpopup").showRows(rows)
 end
 function Surface:queueCovers()
@@ -414,7 +452,7 @@ function Surface:updateItems(select_number)
     if self.closed then return end
     self:clearPage()
     local oldcap=self.g and self.g.capacity
-    self.view_mode=self.view_mode or Settings.get("view_mode")
+    self.view_mode=self.kind=="choice" and "simple" or Settings.get("view_mode")
     self.g=Layout.make(Screen:getWidth(),Screen:getHeight(),self.kind,self.view_mode,
         Settings.listDensity(),Settings.fontScale(),self.root_view)
     self.dimen=Geom:new{x=0,y=0,w=self.g.w,h=self.g.h}
@@ -427,7 +465,7 @@ function Surface:updateItems(select_number)
     self:header()
     for i=self.first,self.last do
         local item=self.item_table[i]; local r=Layout.item(self.g,i-self.first+1)
-        if self.kind=="books" then self:bookRow(item,r) else self:catalogRow(item,r) end
+        if item.libraryx_book then self:bookRow(item,r) else self:catalogRow(item,r) end
     end
     if #self.item_table==0 then
         self:text(L("empty_library"),rect(self.g.content_x,self.g.top,self.g.content_w,self.g.bottom-self.g.top),17,false,"center",gray)
@@ -444,7 +482,7 @@ function Surface:switchItemTable(title,items,position)
 end
 function Surface:onGotoPage(page)
     local p=Layout.page(#self.item_table,self.g.capacity,page)
-    if p~=self.page then self.page=p;self:updateItems() end
+    if p~=self.page then self.page=p;self:updateItems();if self.onNavChange then self.onNavChange() end end
     return true
 end
 function Surface:applySearch(query)
@@ -461,6 +499,7 @@ function Surface:applySearch(query)
         end
     end
     self:switchItemTable(nil,found,1)
+    if self.onNavChange then self.onNavChange() end
 end
 function Surface:replaceItems(items,metadata)
     self.full_item_table=items

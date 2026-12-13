@@ -5,6 +5,9 @@ local lfs = require("libs/libkoreader-lfs")
 local Model = require("model")
 local LibraryRepo = require("libraryrepo")
 
+local Settings = require("libraryxsettings")
+local Aliases = require("libraryxaliases")
+local util = require("util")
 local Indexer = {}
 Indexer.__index = Indexer
 
@@ -22,7 +25,18 @@ local function history_map()
 end
 
 function Indexer.new(ui, repo)
+    local aliases
+    if Settings.get("scan_aliases") then
+        local path=Settings.get("aliases_path")
+        if path=="" then path=require("datastorage"):getSettingsDir().."/aliases.utf8.txt" end
+        local size=lfs.attributes(path,"size")
+        if size and size<=2097152 then
+            local f=io.open(path,"rb")
+            if f then aliases=Aliases.parse(f:read("*a"),util.stringLower);f:close() end
+        end
+    end
     return setmetatable({
+        aliases=aliases,
         ui = assert(ui),
         repo = repo or LibraryRepo.new(),
         history = history_map(),
@@ -68,6 +82,7 @@ function Indexer:indexFile(path, scan_token, scanned_at)
     read_state.scan_token = scan_token
     read_state.metadata_version = METADATA_VERSION
     local book = Model.bookRecord(path, attrs, props, read_state, scanned_at or os.time())
+    book.authors=Aliases.apply(book.authors,self.aliases,util.stringLower)
     self.repo:upsertBook(book)
     return true, book
 end

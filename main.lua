@@ -208,6 +208,22 @@ end
 LibraryX.onRestart = LibraryX.onExit
 
 function LibraryX:onCloseDocument()
+    if self.ui and self.ui.document and self.ui.doc_settings then
+        local file=self.ui.document.file
+        local percent=self.ui.doc_settings:readSetting("percent_finished")
+        local engine=self.ui.rolling or self.ui.paging
+        if engine and engine.getLastPercent then
+            local ok,value=pcall(engine.getLastPercent,engine)
+            if ok and type(value)=="number" then percent=value end
+        end
+        local status=require("ui/widget/booklist").getBookStatus(file)
+        local repo=LibraryRepo.new()
+        local when=os.time()
+        local ok,err=pcall(repo.updateReadingState,repo,file,when,percent,status)
+        if ok then Lifecycle.refreshReadingState(file,when,percent,status) end
+        repo.storage:close()
+        if not ok then Debug.log("reading state update failed",err) end
+    end
     -- CloseDocument is the last point where ReaderUI still owns the document.
     -- On a Reader -> Reader switch, keep the original LibraryX provenance for
     -- the replacement reader. On Exit/Restart, never arm a return.
@@ -246,8 +262,9 @@ function LibraryX:getLibraryRoot()
 end
 
 function LibraryX:refreshLibraryMenu()
-    if self.library_ui then self.library_ui:refreshRoot()
-    elseif self.library_menu then self.library_menu:updateItems() end
+    if self.library_ui and self.library_menu and not self.library_menu.closed and UIManager:isWidgetShown(self.library_menu) then
+        self.library_ui:reloadNavigation()
+    elseif self.library_menu and not self.library_menu.closed then self.library_menu:updateItems() end
 end
 
 function LibraryX:setLibraryRoot(path)
@@ -293,6 +310,10 @@ function LibraryX:_scanLibraryWrapped(root, force_reindex)
 
     local ok, stats = pcall(scanner.scanRoot, scanner, root, {
         force_reindex = force_reindex == true,
+        simple_types=Settings.get("scan_simple"),
+        include_hidden=Settings.get("scan_hidden"),
+        respect_nomedia=Settings.get("scan_nomedia"),
+        exclude_extensions=Settings.get("scan_exclude"),
         should_cancel = function()
             return cancelled
         end,
@@ -368,8 +389,8 @@ function LibraryX:_scanLibraryWrapped(root, force_reindex)
     })
 end
 
-function LibraryX:scanLibrary(force_reindex)
-    local root = self:getLibraryRoot()
+function LibraryX:scanLibrary(force_reindex,selected_root)
+    local root = selected_root or self:getLibraryRoot()
     if not root then
         UIManager:show(InfoMessage:new{
             text = L("choose_folder_first"),
@@ -397,7 +418,7 @@ end
 function LibraryX:openLibrary()
     SettingsUI.bind(self)
     local ui = LibraryUI.new(self)
-    ui:showRoot()
+    ui:restoreNavigation()
     if Settings.scanOnOpen() then
         UIManager:scheduleIn(0.2, function()
             if self.ui and not self.ui.document then

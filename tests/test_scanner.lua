@@ -119,4 +119,15 @@ local cancelled = scanner:scanRoot("/root", {
 assert(cancelled.cancelled == true)
 assert(finished == nil)
 
+tree["/root"][#tree["/root"]+1]=".hidden.fb2"
+tree["/root"][#tree["/root"]+1]="private"
+tree["/root/private"]={".nomedia","secret.fb2"}
+attrs["/root/.hidden.fb2"]={mode="file",size=5,modification=3}
+attrs["/root/private"]={mode="directory"}
+attrs["/root/private/.nomedia"]={mode="file",size=0}
+attrs["/root/private/secret.fb2"]={mode="file",size=5,modification=3}
+local policy=scanner:scanRoot("/root",{respect_nomedia=true,exclude_extensions="epub",force_reindex=true})
+assert(policy.indexed==2 and policy.unchanged==0)
+local hidden=scanner:scanRoot("/root",{respect_nomedia=true,include_hidden=true,force_reindex=true})
+assert(hidden.indexed==4 and hidden.unchanged==0)
 print("test_scanner: PASS")

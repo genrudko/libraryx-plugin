@@ -1,5 +1,6 @@
 local ConfirmBox = require("ui/widget/confirmbox")
 local InfoMessage = require("ui/widget/infomessage")
+local InputDialog=require("ui/widget/inputdialog")
 local SpinWidget = require("ui/widget/spinwidget")
 local UIManager = require("ui/uimanager")
 local Screen = require("device").screen
@@ -19,6 +20,8 @@ function SettingsUI.bind(plugin)
 end
 
 local function refresh(touchmenu_instance)
+    local plugin=SettingsUI._plugin
+    if plugin and plugin.library_ui then plugin.library_ui:refreshRoot() end
     if touchmenu_instance and touchmenu_instance.updateItems then
         touchmenu_instance:updateItems()
     end
@@ -59,6 +62,39 @@ local function toggleItem(label_key, setting_key)
             refresh(touchmenu_instance)
         end,
     }
+end
+
+local function enumItem(label,key,values)
+    local children={}
+    for _,v in ipairs(values) do
+        local value=v
+        children[#children+1]={text=tostring(value),radio=true,checked_func=function() return Settings.get(key)==value end,
+            callback=function(menu) Settings.set(key,value);refresh(menu) end}
+    end
+    return {text_func=function() return L(label)..": "..tostring(Settings.get(key)) end,sub_item_table=children}
+end
+local function editText(title,get,set,menu)
+    local dialog
+    dialog=InputDialog:new{title=title,input=get(),buttons={{
+        {text=L("cancel"),callback=function() UIManager:close(dialog) end},
+        {text=L("done"),callback=function() set(dialog:getInputText());UIManager:close(dialog);refresh(menu) end},
+    }}}
+    Lifecycle.track(dialog);UIManager:show(dialog);dialog:onShowKeyboard()
+end
+local function categoryItems()
+    local rows={}
+    local repo=require("libraryrepo").new()
+    for _,spec in ipairs(repo:listFavoriteCollections()) do
+        local slug,label=spec.slug,spec.label
+        local function name() return Settings.get("category_names")[slug] or L(label) end
+        rows[#rows+1]={text_func=name,callback=function(menu)
+            editText(L("rename_category"),name,function(value)
+                local names=Settings.get("category_names");names[slug]=value;Settings.set("category_names",names)
+            end,menu)
+        end}
+    end
+    repo.storage:close()
+    return rows
 end
 
 local function densityItems()
@@ -207,6 +243,16 @@ end
 local function indexItems()
     return {
         toggleItem("scan_on_open", "scan_on_open"),
+        toggleItem("scan_simple","scan_simple"),
+        toggleItem("scan_aliases","scan_aliases"),
+        {text_func=function() return L("aliases_path")..": "..Settings.get("aliases_path") end,
+            callback=function(menu) editText(L("aliases_path"),function() return Settings.get("aliases_path") end,
+                function(v) Settings.set("aliases_path",v) end,menu) end},
+        toggleItem("scan_hidden","scan_hidden"),
+        toggleItem("scan_nomedia","scan_nomedia"),
+        {text_func=function() return L("scan_exclude")..": "..Settings.get("scan_exclude") end,
+            callback=function(menu) editText(L("scan_exclude"),function() return Settings.get("scan_exclude") end,
+                function(v) Settings.set("scan_exclude",v) end,menu) end},
         {
             text = L("scan_now"),
             callback = function()
@@ -277,6 +323,13 @@ function SettingsUI.menu()
                 text = Icons.label(Icons.NAVIGATION, L("settings_navigation")),
                 sub_item_table = {
                     toggleItem("show_alphabet", "show_alphabet"),
+                    enumItem("first_letter_threshold","first_letter_threshold",{-1,512,2048,16384}),
+                    enumItem("library_page_limit","library_page_limit",{50,100,250,500,1000}),
+                    toggleItem("filter_list","filter_list"),
+                    toggleItem("tap_read","tap_read"),
+                    toggleItem("hide_duplicates","hide_duplicates"),
+                    toggleItem("cyrillic_first","cyrillic_first"),
+                    {text=L("rename_category"),sub_item_table_func=categoryItems},
                 },
             },
             {
