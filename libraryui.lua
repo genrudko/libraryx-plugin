@@ -520,6 +520,8 @@ function LibraryUI:openBook(menu, book)
     if lfs.attributes(book.path,"mode")~="file" then UIManager:show(InfoMessage:new{text=L("missing_book")});return end
     self:persistNavigation()
     Debug.log("open book", book.path)
+    local worker=package.loaded.libraryxcoverworker
+    if worker then worker.cancel() end
     Lifecycle.markReaderLaunch()
     UIManager:nextTick(function()
         ReaderUI:showReader(book.path)

@@ -1,0 +1,31 @@
+600x800 restart=0
+PASS cold page initially nonblocking 0 
+PASS cold five covers background 0.403 workers 1 
+PASS prefetch and RAM return 0.007 0.006 prefetch wait 0.776 
+PASS disk hit after RAM clear 0.003 
+PASS no additional async refresh on warm pages 1 
+PASS tile geometry generated separately 
+PASS rapid page switches preserve current cover identities 
+PASS custom cover fingerprint and restoration 
+PASS bounded RAM cache 
+PASS source change invalidates thumbnail 
+PASS TOTAL 10 
+600x800 restart=1
+PASS restart immediate disk thumbnails 5 
+PASS TOTAL 1 
+1236x1648 restart=0
+PASS cold page initially nonblocking 0 
+PASS cold five covers background 0.298 workers 1 
+PASS prefetch and RAM return 0.013 0.008 prefetch wait 0.588 
+PASS disk hit after RAM clear 0.004 
+PASS no additional async refresh on warm pages 1 
+PASS tile geometry generated separately 
+PASS rapid page switches preserve current cover identities 
+PASS custom cover fingerprint and restoration 
+PASS bounded RAM cache 
+PASS source change invalidates thumbnail 
+PASS TOTAL 10 
+1236x1648 restart=1
+PASS restart immediate disk thumbnails 5 
+PASS TOTAL 1 
+PASS

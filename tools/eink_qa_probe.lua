@@ -48,11 +48,18 @@ return function(ui,base)
     local root,list,read_path
     local steps={}
     local function nextStep(i)
-        UI:scheduleIn(.3,function()
+        local deadline=require("ui/time").now()+require("ui/time").s(12)
+        local function runStep()
+            if i==2 and list and #list.covers>0 then
+                local ready=true
+                for _,c in ipairs(list.covers) do if not c.widget then ready=false;break end end
+                if not ready and require("ui/time").now()<deadline then UI:scheduleIn(.1,runStep);return end
+            end
             local ok,err=xpcall(steps[i],debug.traceback)
             if not ok then record("FAIL "..tostring(err));log:close();UI:quit(1);return end
             if i<#steps then nextStep(i+1) else record("PASS TOTAL "..n);log:close();UI:quit(0) end
-        end)
+        end
+        UI:scheduleIn(.3,runStep)
     end
     steps[1]=function()
         Settings.set("first_letter_threshold",512);Settings.set("filter_list",true);Settings.set("tap_read",false);Settings.set("hide_duplicates",false);Settings.set("library_page_limit",250);Settings.set("tile_preference",false)
@@ -196,7 +203,7 @@ return function(ui,base)
         local upd=require("libraryxupdater")
         lfs.mkdir(base.."/update-test")
         lfs.mkdir(base.."/update-test/libraryx.koplugin")
-        local ok,err=upd._installStaged(base.."/package.zip",base.."/update-test/libraryx.koplugin","2.0.0-beta.5-fb2-performance")
+        local ok,err=upd._installStaged(base.."/package.zip",base.."/update-test/libraryx.koplugin","2.0.0-beta.6-cover-cache")
         assert(ok,tostring(err))
         assert(lfs.attributes(base.."/update-test/libraryx.koplugin/icons/book.svg","mode")=="file")
         pass("actual ZIP staged install with nested SVG assets")

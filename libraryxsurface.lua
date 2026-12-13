@@ -13,15 +13,15 @@ local InputDialog=require("ui/widget/inputdialog")
 local InfoMessage=require("ui/widget/infomessage")
 local ButtonDialog=require("ui/widget/buttondialog")
 local UIManager=require("ui/uimanager")
-local BookInfo=require("apps/filemanager/filemanagerbookinfo")
 local util=require("util")
-local lfs=require("libs/libkoreader-lfs")
 local Layout=require("libraryxlayout")
 local Settings=require("libraryxsettings")
 local Debug=require("libraryxdebug")
 local L=require("libraryxi18n").t
 local HostMenu=require("libraryxkoreadermenu")
 local Icons=require("libraryxmenuicons")
+local CoverCache=require("libraryxcovercache")
+local CoverWorker=require("libraryxcoverworker")
 
 local Surface=InputContainer:extend{
     covers_fullscreen=true, stop_events_propagation=true,
@@ -43,6 +43,7 @@ function Surface:clearPage()
     for _,obj in ipairs(self.paint_items or {}) do dispose(obj.widget) end
     for _,obj in ipairs(self.covers or {}) do dispose(obj.widget);dispose(obj.placeholder) end
     self.paint_items={}; self.covers={}; self.hits={}; self.lines={}; self.panels={}
+    self.cover_submit=nil
 end
 function Surface:face(size)
     -- getFace itself scales by DPI; translate desired physical pixel height
@@ -291,6 +292,19 @@ function Surface:catalogRow(item,r)
     end
     self:hit(r,function() self:select(item) end,function() self:hold(item) end)
 end
+function Surface:coverRect(r)
+    local p=self.g.px
+    if self.view_mode=="simple" then return nil end
+    if self.view_mode=="tile" then
+        local titleh=p(41)
+        local ch=math.max(1,math.min(p(168),r.h-titleh-p(3)))
+        local cw=math.max(1,math.min(r.w-p(14),math.floor(ch*2/3)))
+        return rect(r.x+math.floor((r.w-cw)/2),r.y+titleh,cw,ch)
+    end
+    local ch=math.max(1,r.h-p(5))
+    local cw=math.min(math.floor(ch*2/3),math.floor(r.w*.25))
+    return rect(r.x,r.y+p(2),math.max(1,cw),ch)
+end
 function Surface:bookRow(item,r)
     local g=self.g;local p=g.px;local mode=self.view_mode
     local b=item.libraryx_book or {}
@@ -322,10 +336,8 @@ function Surface:bookRow(item,r)
     if mode=="tile" then
         local titleh=p(41)
         self:text(title,rect(r.x+p(3),r.y,r.w-p(6),titleh),16*fs,false,"center",black,true)
-        local ch=math.max(1,math.min(p(168),r.h-titleh-p(3)))
-        local cw=math.min(r.w-p(14),math.floor(ch*2/3))
-        cover=rect(r.x+math.floor((r.w-cw)/2),r.y+titleh,cw,ch)
-        local overlay=math.min(p(56),math.floor(ch*.45))
+        cover=self:coverRect(r)
+        local overlay=math.min(p(56),math.floor(cover.h*.45))
         local ty=cover.y+cover.h-overlay
         self:text(author,rect(cover.x+p(3),ty,cover.w-p(6),math.floor(overlay/3)),small,false,"left",white)
         self:text(context,rect(cover.x+p(3),ty+math.floor(overlay/3),cover.w-p(6),math.floor(overlay/3)),small,false,"left",white)
@@ -342,9 +354,7 @@ function Surface:bookRow(item,r)
         self:text(progress_label,rect(tx+math.floor(tw*.72),r.y+math.floor(r.h*.50),math.ceil(tw*.28),math.floor(r.h*.40)),small,false,"right",gray)
         options=rect(r.x+r.w-p(40),r.y,p(38),r.h)
     else
-        local ch=math.max(1,r.h-p(5))
-        local cw=math.min(math.floor(ch*2/3),math.floor(r.w*.25))
-        cover=rect(r.x,r.y+p(2),math.max(1,cw),ch)
+        cover=self:coverRect(r)
         local tx=cover.x+cover.w+p(4)
         local tw=math.max(1,r.x+r.w-p(40)-tx)
         local titleh=math.floor(r.h*.40)
@@ -410,43 +420,58 @@ function Surface:showViewOptions(extra)
     for _,row in ipairs(extra or {}) do rows[#rows+1]=row end
     require("libraryxpopup").showRows(rows)
 end
-function Surface:queueCovers()
-    if #self.covers==0 then return end
-    local generation=self.generation
-    local function step(i)
-        if self.closed or generation~=self.generation then return end
-        local c=self.covers[i]; if not c then return end
-        local ok,img=pcall(function()
-            local cache=package.loaded.bookinfomanager
-            if cache then
-                local found,hit=pcall(cache.getBookInfo,cache,c.path,true)
-                local attr=lfs.attributes(c.path)
-                local fresh=found and hit and attr
-                    and tonumber(hit.filemtime)==attr.modification
-                    and tonumber(hit.filesize)==attr.size
-                if fresh and hit.cover_bb then return hit.cover_bb end
-                if found and hit and hit.cover_bb then hit.cover_bb:free() end
-                if fresh and hit.cover_fetched and not hit.has_cover then return nil end
-            end
-            return BookInfo:getCoverImage(nil,c.path)
-        end)
-        if ok and img then
-            local created
-            local ok2,w=pcall(function()
-                local w=ImageWidget:new{image=img,image_disposable=true,
-                    scale_factor=0,width=c.r.w,height=c.r.h}
-                created=w;w:getSize();return w
-            end)
-            if ok2 then c.widget=w; Debug.log("surface cover",c.path) else
-                if created then dispose(created) else pcall(img.free,img) end
-                Debug.log("surface cover render failed",w)
-            end
-        elseif not ok then Debug.log("cover read error",tostring(img)) end
-        -- One batch refresh after all visible covers, not one flash per book.
-        if self.covers[i+1] then UIManager:scheduleIn(.02,function() step(i+1) end)
-        else UIManager:setDirty(self,"ui",self.dimen) end
+function Surface:applyCachedCover(c,v)
+    if not v or v.empty then return false end
+    local ok,img=pcall(CoverCache.image,v)
+    if not ok or not img then return false end
+    local created
+    local good,w=pcall(function()
+        local w=ImageWidget:new{image=img,image_disposable=true,
+            scale_factor=1,width=c.r.w,height=c.r.h}
+        created=w;w:getSize();return w
+    end)
+    if good then c.widget=w;return true end
+    if created then dispose(created) else pcall(img.free,img) end
+    return false
+end
+function Surface:prefetchCovers()
+    local entries={}
+    if self.view_mode=="simple" or self.page>=self.page_num then return entries end
+    local first=self.page*self.g.capacity+1
+    local last=math.min(#self.item_table,first+self.g.capacity-1)
+    for i=first,last do
+        local item=self.item_table[i]
+        if item.libraryx_book then
+            local r=self:coverRect(Layout.item(self.g,i-first+1))
+            local req=CoverCache.request(item.path,r.w,r.h)
+            if req and not CoverCache.lookup(req) then entries[#entries+1]={req=req} end
+        end
     end
-    UIManager:nextTick(function() step(1) end)
+    return entries
+end
+function Surface:queueCovers()
+    if #self.covers==0 then CoverWorker.cancel(self);return end
+    local generation=self.generation
+    local missing={}
+    -- Cached covers are attached before the initial paint, not on nextTick.
+    for _,c in ipairs(self.covers) do
+        local req=CoverCache.request(c.path,c.r.w,c.r.h)
+        if req then
+            local v=CoverCache.lookup(req)
+            if v then self:applyCachedCover(c,v)
+            else missing[#missing+1]={req=req,cover=c} end
+        end
+    end
+    self.cover_submit=function()
+        if self.closed or generation~=self.generation then return end
+        if UIManager:getTopmostVisibleWidget()~=self then return end
+        self.cover_submit=nil
+        CoverWorker.submit(self,generation,missing,function(entry,v)
+            if self.closed or generation~=self.generation then return false end
+            return self:applyCachedCover(entry.cover,v)
+        end,function() return self:prefetchCovers() end)
+    end
+    UIManager:nextTick(function() if self.cover_submit then self.cover_submit() end end)
 end
 function Surface:updateItems(select_number)
     if self.closed then return end
@@ -519,6 +544,7 @@ function Surface:showSearchDialog()
 end
 function Surface:paintTo(bb,x,y)
     if self.closed then return end
+    if self.cover_submit then UIManager:nextTick(function() if self.cover_submit then self.cover_submit() end end) end
     self.dimen.x=x;self.dimen.y=y
     bb:paintRect(x,y,self.g.w,self.g.h,white)
     for _,panel in ipairs(self.panels) do
@@ -550,7 +576,7 @@ function Surface:onSetDimensions()
     self:updateItems()
 end
 function Surface:onCloseWidget()
-    self.closed=true;self:clearPage()
+    self.closed=true;CoverWorker.cancel(self);self:clearPage()
     self.full_item_table=nil;self.item_table=nil;self.libraryx_display_metadata=nil;self.libraryx_source_books=nil
     UIManager:setDirty(nil,"ui",self.dimen)
 end

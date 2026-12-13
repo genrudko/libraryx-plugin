@@ -1,6 +1,7 @@
 # AlReaderX → LibraryX: матрица соответствия
 
-Проверяемая сборка: LibraryX 2.0.0-beta.5-fb2-performance, 13.12.2026.
+Проверяемая сборка: LibraryX 2.0.0-beta.6-cover-cache, 13.12.2026.
+Дополнительная квалификация кеша: [обложки](COVER_CACHE_QUALIFICATION_RU.md).
 Дополнительная квалификация по диагностике PW5: [FB2 без жанров](FB2_PERFORMANCE_QUALIFICATION_RU.md).
 Дополнительная квалификация: [производительность](PERFORMANCE_QUALIFICATION_RU.md).
 Дополнительная квалификация: [расширенные метаданные](METADATA_QUALIFICATION_RU.md). Предыдущие доказательства P/A/R/U дополнены повторным прогоном в evidence/metadata/.

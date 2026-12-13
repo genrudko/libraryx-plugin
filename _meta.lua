@@ -16,6 +16,6 @@ end
 return {
     name = "libraryx",
     fullname = "LibraryX",
-    version = "2.0.0-beta.5-fb2-performance",
+    version = "2.0.0-beta.6-cover-cache",
     description = description,
 }

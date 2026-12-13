@@ -206,6 +206,8 @@ end
 -- application exit is distinguishable from the ordinary "close book -> return
 -- to LibraryX" path.
 function LibraryX:onExit()
+    local worker=package.loaded.libraryxcoverworker
+    if worker then worker.cancel() end
     Lifecycle.noteExit()
 end
 LibraryX.onRestart = LibraryX.onExit
@@ -297,6 +299,8 @@ function LibraryX:chooseLibraryRoot()
 end
 
 function LibraryX:_scanLibraryWrapped(root, force_reindex)
+    local worker=package.loaded.libraryxcoverworker
+    if worker then worker.cancel() end
     local Trapper = require("ui/trapper")
     Trapper:setPausedText(L("scan_paused"), L("abort"), L("continue"))
 
@@ -473,6 +477,8 @@ function LibraryX:openLastBook(from_menu)
         return true
     end
 
+    local worker=package.loaded.libraryxcoverworker
+    if worker then worker.cancel() end
     Lifecycle.markReaderLaunch()
     UIManager:nextTick(function()
         require("apps/reader/readerui"):showReader(path)
