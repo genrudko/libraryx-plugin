@@ -1,0 +1,20 @@
+600x800 epub
+PASS no Deluxe-Sync: visible disabled actions, no crash
+PASS EPUB-specific epigraph markup editor applies and reverts
+PASS actual rotation while settings open preserves current route and recomputes geometry
+PASS TOTAL 3
+1236x1648 epub
+PASS no Deluxe-Sync: visible disabled actions, no crash
+PASS EPUB-specific epigraph markup editor applies and reverts
+PASS actual rotation while settings open preserves current route and recomputes geometry
+PASS TOTAL 3
+600x800 txt
+PASS no Deluxe-Sync: visible disabled actions, no crash
+PASS non-FB2/EPUB: native typography retained, semantic styles disabled
+PASS actual rotation while settings open preserves current route and recomputes geometry
+PASS TOTAL 3
+1236x1648 txt
+PASS no Deluxe-Sync: visible disabled actions, no crash
+PASS non-FB2/EPUB: native typography retained, semantic styles disabled
+PASS actual rotation while settings open preserves current route and recomputes geometry
+PASS TOTAL 3

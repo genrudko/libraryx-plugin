@@ -334,27 +334,64 @@ function Plugin:_clear_global_and_book()
     self:_revert()
     return true
 end
-function Plugin:_choose_font(section)
+function Plugin:settingsFontNames(section)
     local FontList=require('fontlist')
-    -- FontList.fontinfo is lazily populated. Without this step a clean
-    -- first launch may misleadingly report that no fonts are installed.
     local initialized,problem=pcall(FontList.getFontList,FontList)
-    if not initialized then
-        logger.warn('CrossReader font inventory unavailable: '..tostring(problem))
-        UIManager:show(InfoMessage:new{text=t(
-            'Could not scan installed fonts.','Не удалось прочитать список установленных шрифтов.')})
-        return
-    end
+    if not initialized then return nil,problem end
     local names,found={},{}
     for _,info in pairs(FontList.fontinfo or {}) do
         local entry=type(info)=='table' and info[1]
         local name=entry and entry.name
-        if type(name)=='string' and not found[name] then
-            local candidate=self.styles.set(self.draft,section,'font',name)
-            if candidate then names[#names+1]=name;found[name]=true end
+        if type(name)=='string' and not found[name] and self.styles.set(self.draft,section,'font',name) then
+            names[#names+1]=name;found[name]=true
         end
     end
     table.sort(names)
+    return names
+end
+function Plugin:settingsSections()
+    local items={}
+    for _,section in ipairs(SECTION_ORDER) do items[#items+1]={key=section,label=label(LABELS[section])} end
+    return items
+end
+function Plugin:settingsFields(section)
+    local items={}
+    for _,field in ipairs(PROPERTIES[section]) do
+        local spec=self.styles.SPECS[section][field]
+        local item={key=field,label=label(FIELD_LABELS[field]),spec=spec,value=self.draft[section][field],display=self:_value(section,field)}
+        if field=='page_start' then
+            item.choices={}
+            for _,v in ipairs({'inherit','always','auto'}) do item.choices[#item.choices+1]={key=v,label=label(PAGE_START_LABELS[v])} end
+            item.value=item.value or 'inherit'
+        elseif spec[1]=='enum' then
+            item.choices={}
+            for _,v in ipairs(spec[2]) do item.choices[#item.choices+1]={key=v,label=label(ALIGN_TEXT[v])} end
+        end
+        items[#items+1]=item
+    end
+    if section=='epigraph' and self.format=='epub' then
+        local value=self.styles.epubMode(self.draft)
+        local item={key='epub_mode',label=t('EPUB epigraph markup','Разметка эпиграфов EPUB'),
+            spec={'enum'},value=value,display=label(EPUB_MODE_LABELS[value]),choices={}}
+        for _,v in ipairs(self.styles.EPUB_EPIGRAPH_ORDER) do item.choices[#item.choices+1]={key=v,label=label(EPUB_MODE_LABELS[v])} end
+        items[#items+1]=item
+    end
+    return items
+end
+function Plugin:settingsApply(section,field,value)
+    local new
+    if field=='epub_mode' then new=self.styles.setEpubMode(self.draft,value)
+    else new=self.styles.set(self.draft,section,field,value) end
+    if new then return self:_update(new) end
+    return false
+end
+function Plugin:_choose_font(section)
+    local names,problem=self:settingsFontNames(section)
+    if not names then
+        logger.warn('CrossReader font inventory unavailable: '..tostring(problem))
+        UIManager:show(InfoMessage:new{text=t('Could not scan installed fonts.','Не удалось прочитать список установленных шрифтов.')})
+        return
+    end
     local buttons={}
     local function add(value,title)
         buttons[#buttons+1]={{text=title,callback=function()
@@ -597,6 +634,7 @@ end
 -- controls. ReaderMenu.menu_items can be built lazily, so callers should
 -- use the registered ReaderUI module rather than probing the menu cache.
 function Plugin:openEditor()
+    if self.readerx and self.readerx.openSettings then return self.readerx:openSettings("text") end
     return self:_show()
 end
 function Plugin:onCloseDocument()

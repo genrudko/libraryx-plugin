@@ -20,10 +20,10 @@ local function t(en,ru)
 end
 
 local ACTIONS = {
-    { id = 1, label = _("Next page"), short = "→" },
-    { id = 2, label = _("Previous page"), short = "←" },
-    { id = 5, label = _("Main menu"), short = "☰" },
-    { id = 16, label = _("Quick panel"), short = "▦" },
+    { id = 1, label = t("Next page","Следующая страница"), short = "→" },
+    { id = 2, label = t("Previous page","Предыдущая страница"), short = "←" },
+    { id = 5, label = t("Main menu","Главное меню"), short = "☰" },
+    { id = 16, label = t("Quick panel","Быстрая панель"), short = "▦" },
     { id = 17, label = t("Table of contents","Оглавление"), short = "≡" },
     { id = 18, label = t("Bookmarks and highlights","Закладки и выделения"), short = "★" },
     { id = 19, label = t("Reading settings","Настройки чтения"), short = "⚙" },
@@ -39,7 +39,7 @@ local ACTIONS = {
     { id = 29, label = t("Next bookmark","Следующая закладка"), short = "★⇥" },
     { id = 30, label = t("Search within book","Поиск по книге"), short = "⌕" },
     { id = 31, label = t("Go to page or percent","Перейти к странице/проценту"), short = "№" },
-    { id = 0, label = _("No action"), short = "·" },
+    { id = 0, label = t("No action","Нет действия"), short = "·" },
 }
 
 -- These are visible labels only. Dispatch stays on KOReader's existing
@@ -100,6 +100,7 @@ local EXTRA={
 for a,v in pairs(EXTRA) do QUICK_LABELS[a]={v[1],v[2]} end
 QUICK_LABELS.previous_page={"Previous page","Предыдущая страница"}
 QUICK_LABELS.next_page={"Next page","Следующая страница"}
+QUICK_LABELS.readerx_settings={"ReaderX settings","Настройки ReaderX"}
 local function quick_label(action)
     local values=QUICK_LABELS[action]
     return values and t(values[1],values[2]) or '?'
@@ -198,7 +199,15 @@ function CrossReaderZones:_setQuickMenu(next)
     G_reader_settings:flush()
     return true
 end
+function CrossReaderZones:settingsActions()
+    return ACTIONS
+end
+function CrossReaderZones:settingsQuickLabel(action)
+    return quick_label(action)
+end
 function CrossReaderZones:_quickAvailable(action)
+    if action=="readerx_settings" or action=="edit_panel" then return self.readerx and self.readerx.openSettings~=nil end
+    if action=="sync_settings" and self.readerx and self.readerx.openSettings then return true end
     if action=="deluxe_push" or action=="deluxe_pull" or action=="deluxe_auto" then return require("readerxsync").available(self.ui,action) end
     if action=="none" then return false end
     if action=="frontlight" or action=="light_toggle" then return Device:hasFrontlight() end
@@ -357,6 +366,12 @@ function CrossReaderZones:_quickPanel(pos,edit)
 end
 
 function CrossReaderZones:_dispatch(action,pos)
+    if self.readerx and self.readerx.openSettings then
+        if action=="readerx_settings" then return self.readerx:openSettings() end
+        if action=="edit_panel" then return self.readerx:openSettings("quick") end
+        if action=="sync_settings" then return self.readerx:openSettings("sync") end
+        if action=="visual_styles" then return self.readerx:openSettings("text") end
+    end
     if action=="edit_panel" then return self:_showQuickMenuEditor() end
     if action=="font_bigger" or action=="font_smaller" then
         if not self:_quickAvailable(action) then return true end
@@ -657,7 +672,7 @@ function CrossReaderZones:_actionName(raw_id)
     for _, a in ipairs(ACTIONS) do
         if a.id == raw_id then return a.label end
     end
-    return _("Other")
+    return t("Unsupported action","Неподдерживаемое действие")
 end
 
 function CrossReaderZones:_shortActionName(raw_id)

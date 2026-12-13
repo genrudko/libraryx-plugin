@@ -15,6 +15,10 @@ local function notify(msg)
     local Info=require('ui/widget/infomessage')
     UIManager:show(Info:new{text=msg})
 end
+local function refresh(owner)
+    local rx=owner.readerx
+    if rx and rx.settings_controller then rx.settings_controller:refresh() end
+end
 local function same(a,b)
     if type(a)~=type(b) then return false end
     if type(a)~='table' then return a==b end
@@ -109,6 +113,7 @@ local function confirm_merge(owner,filename,archive,choices,original)
                     'Не удалось сохранить резервную копию; импорт отменён.'))
             end
             local done=owner.named_ui.persist(owner,fresh.updated)
+            if done then refresh(owner) end
             notify(done and tr(
                 'Named styles imported and verified on disk. Previous settings saved in ',
                 'Именованные профили импортированы и проверены. Исходные настройки сохранены в ')..
@@ -169,10 +174,13 @@ function P.preview_global(owner,profile)
             'Необходимый шрифт не установлен. Автоматическая подмена запрещена.'))
     end
     if owner:_update(profile) then
+        refresh(owner)
         notify(tr(
             'Global style is in preview only. To keep it, use Save as global default.',
             'Общий стиль применён только для предпросмотра. Для сохранения выберите «Сохранить для всех книг».'))
+        return true
     end
+    return false
 end
 function P.import_zones(owner,zones,filename,previewed_archive)
     if not zones then return notify(tr(
@@ -239,6 +247,14 @@ function P.import_zones(owner,zones,filename,previewed_archive)
             local opened,raw=pcall(dofile,file)
             if flushed and opened and type(raw)=='table' and
                 same(raw.crossreader_zones_profile,target) then
+                local rx=owner.readerx
+                if rx and rx.zones and rx.zones.profile then
+                    rx.zones.profile.short=Profiles.copy(target.short)
+                    rx.zones:ensurePriority()
+                    refresh(owner)
+                    return notify(tr('Tap grid restored. Previous settings are in ',
+                        'Схема восстановлена. Исходный архив: ')..saved)
+                end
                 return notify(tr(
                     'Tap grid saved; reopen the book to apply. Previous settings are in ',
                     'Схема сохранена. Переоткройте книгу. Исходный архив: ')..saved)
@@ -286,6 +302,15 @@ function P.review(owner,filename)
         }},
     }
     UIManager:show(dialog)
+end
+function P.listArchives()
+    local ok,names=pcall(FS.list,dir())
+    if ok and names then return names end
+    return {}
+end
+function P.readArchive(filename)
+    local ok,archive=pcall(FS.read,dir(),filename)
+    if ok then return archive end
 end
 function P.choose(owner)
     local ok,names=pcall(FS.list,dir())

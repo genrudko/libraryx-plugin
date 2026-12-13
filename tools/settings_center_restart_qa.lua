@@ -1,0 +1,22 @@
+return function(r,base)
+ local UI=require("ui/uimanager");local f=assert(io.open(base.."/settings-center-restart.log","w"))
+ UI:scheduleIn(.9,function()
+  local ok,err=xpcall(function()
+   local z,s=r.zones,r.styles
+   assert(r.sync_interval==5 and r.sync_wifi_mode=="temporary")
+   assert(r.spacing.top_edge==7 and r.spacing.bottom_edge==11 and r.spacing.top_gap==2 and r.spacing.bottom_gap==4)
+   assert(z.sizes.left==23 and z.sizes.right==28 and z.sizes.top==26 and z.sizes.bottom==29)
+   assert(z.profile.short[8]==16 and z.profile.short[2]==0 and z.enabled)
+   assert(z.quick_menu.size==80 and z.quick_menu.icon==60 and z.quick_menu.anchor=="bottom" and z.quick_menu.align=="left" and z.quick_menu.keep_empty)
+   assert(z.quick_menu.rows[1][1]=="rotate_180" and z.quick_menu.rows[1][2]=="deluxe_push")
+   assert(s.global_profile and s.named_library.find(s.named_profiles,"ReaderX QA "..G_reader_settings:readSetting("language","en")))
+   assert(r.ui.font.configurable.line_spacing==105)
+   for i=1,4 do assert(r.ui.typeset.unscaled_margins[i]==10+i) end
+   r:openSettings("quick");local v=r.settings_controller.view;UI:forceRePaint()
+   assert(v:frame().route=="quick" and #v.stack==2)
+   v:back();assert(v:frame().route=="root");v:requestClose();assert(r.settings_controller.view==nil)
+   f:write("PASS persisted sync, spacing, zone assignments/sizes, quick layout, native typography, named/global style and direct settings entry\n")
+  end,debug.traceback)
+  if not ok then f:write("FAIL ",err,"\n") end;f:close();UI:quit(ok and 0 or 1)
+ end)
+end

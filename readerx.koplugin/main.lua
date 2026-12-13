@@ -160,6 +160,7 @@ function R:statusRefresh()
     self.status_refresh_pending=true
     UI:nextTick(function()
         self.status_refresh_pending=false
+        if self.settings_controller and not self.closed then self.settings_controller:refreshSync() end
         if self.closed or not self.active or self.suspended or Device.screen_saver_mode then return end
         if UI:getTopmostVisibleWidget()==self.ui then
             self:refresh(false)
@@ -437,6 +438,11 @@ function R:onChangeViewMode()
     UI:nextTick(function() if not self.closed then self:sync();if self.zones and not self.legacy_zones then self.zones:ensurePriority() end end end)
 end
 function R:onSetDimensions()
+    if self.settings_controller and self.settings_controller.view then
+        UI:nextTick(function()
+            if not self.closed and self.settings_controller then self.settings_controller:refresh() end
+        end)
+    end
     if self.active then
         self:freeText()
         UI:nextTick(function() if self.active and not self.closed then self:reflow() end end)
@@ -461,12 +467,13 @@ function R:onOutOfScreenSaver()
     end)
 end
 function R:onCloseDocument()
+    if self.settings_controller then self.settings_controller:forceClose() end
     if self.zones and self.zones.close then self.zones:close() end
     self:detachSync()
     if self.styles and not self.legacy_styles then self.styles:onCloseDocument() end
     self:deactivate(false)
 end
-function R:onCloseWidget() self.closed=true;if self.zones and self.zones.close then self.zones:close() end;self:detachSync();self:deactivate(false);self:freeText() end
+function R:onCloseWidget() self.closed=true;if self.settings_controller then self.settings_controller:forceClose() end;if self.zones and self.zones.close then self.zones:close() end;self:detachSync();self:deactivate(false);self:freeText() end
 function R:setSpacing(key,value)
     self.spacing[key]=Layout.offset(value,nil)
     if self.spacing[key]==nil then
@@ -474,104 +481,13 @@ function R:setSpacing(key,value)
     else save(key,self.spacing[key]) end
     if self.active then self:reflow() end
 end
-function R:spacingMenu()
-    local items={}
-    local function offset(key,label,auto)
-        return {text_func=function()
-            local v=self.spacing[key]
-            return label..": "..(v==nil and auto and l("как в KOReader","native") or tostring(v or 0))
-        end,callback=function()
-            local w=require("ui/widget/spinwidget"):new{
-                title_text=label,value=self.spacing[key] or 0,value_min=0,value_max=48,
-                value_step=1,value_hold_step=5,precision="%d",wrap=false,
-                info_text=l("Единицы масштабируются по размеру экрана.","Units scale with screen size."),
-                callback=function(widget) self:setSpacing(key,widget.value) end,
-                ok_always_enabled=true,
-            }
-            UI:show(w)
-        end}
-    end
-    items[#items+1]=offset("top_edge",l("Отступ верхней строки от края","Header inset from edge"))
-    items[#items+1]=offset("bottom_edge",l("Отступ нижней строки от края","Footer inset from edge"))
-    items[#items+1]=offset("top_gap",l("От верхней строки до текста","Header to text gap"),true)
-    items[#items+1]=offset("bottom_gap",l("От текста до нижней панели","Text to footer gap"),true)
-    items[#items+1]={text=l("Сбросить отступы ReaderX","Reset ReaderX spacing"),callback=function()
-        self.spacing={}
-        for _,k in ipairs{"top_edge","bottom_edge","top_gap","bottom_gap"} do G_reader_settings:delSetting("readerx_"..k) end
-        G_reader_settings:flush()
-        if self.active then self:reflow() end
-    end}
-    return items
+function R:openSettings(route)
+    if not self.settings_controller then self.settings_controller=require("readerxsettings").new(self) end
+    return self.settings_controller:open(route)
 end
 function R:addToMainMenu(items)
     local me=self
-    local function size(n,label)
-        return {text=label,checked_func=function() return me.scale==n end,
-            callback=function()
-                me.scale=n;save("scale",n);me:freeText();if me.active then me:reflow() end
-            end}
-    end
-    local menu={
-        {text=l("Интерфейс чтения AlReaderX","AlReaderX reading layout"),
-            checked_func=function() return me.enabled end,
-            callback=function() me.enabled=not me.enabled;save("enabled",me.enabled);me:sync() end},
-        {text=l("Размер служебного текста","Status text size"),sub_item_table={
-            size(80,l("Мелкий","Small")),size(100,l("Обычный","Normal")),size(130,l("Крупный","Large"))}},
-        {text=l("Отступы и поля ReaderX","ReaderX spacing"),sub_item_table=self:spacingMenu()},
-        {text=l("Индикатор Wi-Fi","Wi-Fi indicator"),checked_func=function() return me.show_wifi end,
-            callback=function() me.show_wifi=not me.show_wifi;save("show_wifi",me.show_wifi);me:refresh(true) end},
-        {text=l("Индикатор Deluxe-Sync","Deluxe-Sync indicator"),checked_func=function() return me.show_sync end,
-            callback=function() me.show_sync=not me.show_sync;save("show_sync",me.show_sync);me:refresh(true) end},
-        {text_func=function()
-            return l("Периодическая отправка позиции: ","Periodic progress push: ")..
-                (me.sync_interval>0 and tostring(me.sync_interval)..l(" мин"," min") or l("выкл.","off"))
-        end,callback=function()
-            UI:show(require("ui/widget/spinwidget"):new{
-                title_text=l("Интервал отправки позиции","Progress push interval"),
-                value=me.sync_interval,value_min=0,value_max=120,value_step=1,value_hold_step=5,
-                unit=l("мин","min"),precision="%d",ok_always_enabled=true,
-                info_text=l("0 — выключено. Требуется автосинхронизация Deluxe-Sync. Отправка только при изменении позиции. Поведение Wi-Fi задаётся отдельно.",
-                    "0 disables. Deluxe-Sync Auto-Sync required. Sends only changed progress. Wi-Fi behavior is configured separately."),
-                callback=function(w) me:setSyncInterval(w.value) end,
-            })
-        end},
-        {text=l("Wi-Fi при периодической отправке","Wi-Fi during periodic push"),sub_item_table={
-            {text=l("Только при доступной сети","Only when online"),checked_func=function() return me.sync_wifi_mode=="online" end,
-                callback=function() me:setSyncWifiMode("online") end},
-            {text=l("Тихо включать и выключать","Silently enable and restore"),checked_func=function() return me.sync_wifi_mode=="temporary" end,
-                enabled_func=function() return me.sync_control:canQuietWifi() end,
-                callback=function() me:setSyncWifiMode("temporary") end},
-            {text=l("Тихо включать, оставлять включённым","Silently enable and leave on"),checked_func=function() return me.sync_wifi_mode=="leave_on" end,
-                enabled_func=function() return me.sync_control:canQuietWifi() end,
-                callback=function() me:setSyncWifiMode("leave_on") end},
-            {text=l("Как работает","How it works"),callback=function()
-                UI:show(require("ui/widget/infomessage"):new{text=l(
-                    "Тихие режимы Kindle используют сохранённые сети без окна поиска. Если Wi-Fi уже включён, ReaderX его не выключает. При ошибке временно включённый Wi-Fi выключается. Состояние обмена — в нижней строке; системные уведомления прошивки не подавляются.",
-                    "Kindle silent modes use saved networks without the scan dialog. Already enabled Wi-Fi is not switched off. On failure, temporarily enabled Wi-Fi is restored. Status is shown in the footer; firmware notifications are not suppressed.")})
-            end},
-        }},
-        {text=l("Расшифровка статуса синхронизации","Sync status legend"),callback=function()
-            UI:show(require("ui/widget/infomessage"):new{text=l(
-                "✓ — текущая позиция отправлена всем включённым серверам.\n↑ — позиция изменилась после отправки.\n↓ — удалённая позиция получена, но не обязательно принята.\nКруговые стрелки — обмен идёт.\nЧасы — запись в очереди.\n! — ошибка.\nПоловина круга — разные результаты серверов.\nПунктирная стрелка — сервер не вернул позицию.\nКруг с чертой — результат неизвестен в этом сеансе.\nСтатус не подтверждает, что другое устройство уже получило позицию.",
-                "Check: current position sent to every enabled server.\nUp: local position changed since push.\nDown: remote position fetched, not necessarily accepted.\nCircular arrows: request active.\nClock: queued.\n!: error.\nHalf circle: mixed server results.\nDashed arrow: no remote record.\nDash in circle: no known result this session.\nDoes not confirm delivery to another device.")})
-        end},
-        {text=l("Отметки подглав на шкале","Subchapter markers on ruler"),
-            checked_func=function() return me.subchapter_ticks end,
-            callback=function() me.subchapter_ticks=not me.subchapter_ticks;save("subchapter_ticks",me.subchapter_ticks);me.chapter_marker_cache=nil;if me.active then me:refresh(true) end end},
-    }
-    if self.styles then menu[#menu+1]={text=l("Оформление текста и профили","Text styles and profiles"),callback=function() me.styles:openEditor() end} end
-    if self.ui.font and self.ui.typeset and self.ui.rolling then
-        menu[#menu+1]={text=l("Точная настройка типографики","Precise typography"),sub_item_table=require("readerxtypography").menu(self)}
-    end
-    if self.zones then
-        menu[#menu+1]={text=l("Зоны касания 3 × 3","3 × 3 tap zones"),callback=function() me.zones:_showEditor() end}
-        menu[#menu+1]={text=l("Быстрая панель","Quick actions"),callback=function() me.zones:_quickPanel() end}
-        menu[#menu+1]={text=l("Настройка быстрой панели","Edit quick actions"),callback=function() me.zones:_showQuickMenuEditor() end}
-    end
-    menu[#menu+1]={text=l("О плагине","About"),callback=function()
-        UI:show(require("ui/widget/infomessage"):new{text=l("ReaderX 1.0 beta.9\nКолонтитулы, оформление текста, профили, типографика, зоны касания и быстрая панель.\nPDF и непрерывная прокрутка сохраняют штатные колонтитулы.",
-            "ReaderX 1.0 beta.9\nReading layout, styles, profiles, typography, tap zones and quick actions.\nPDF and continuous scroll retain native header and footer.")})
-    end}
-    items.readerx={text="ReaderX",sorting_hint="tools",sub_item_table=menu}
+    items.readerx={text=l("Настройки ReaderX","ReaderX settings"),sorting_hint="tools",
+        keep_menu_open=true,callback=function() me:openSettings() end}
 end
 return R

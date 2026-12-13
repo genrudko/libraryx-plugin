@@ -1,0 +1,599 @@
+-- Unified ReaderX settings routes. UI owns navigation, domain modules own data.
+local UI=require("ui/uimanager")
+local Device=require("device")
+local Event=require("ui/event")
+local Spin=require("ui/widget/spinwidget")
+local Info=require("ui/widget/infomessage")
+local Confirm=require("ui/widget/confirmbox")
+local View=require("readerxsettingsview")
+local Sync=require("readerxsync")
+local Typography=require("readerxtypography")
+local C={}
+C.__index=C
+local function equal(a,b)
+ if type(a)~=type(b) then return false end
+ if type(a)~="table" then return a==b end
+ for k,v in pairs(a) do if not equal(v,b[k]) then return false end end
+ for k,v in pairs(b) do if a[k]==nil and v~=nil then return false end end
+ return true
+end
+local function save(k,v) G_reader_settings:saveSetting("readerx_"..k,v);G_reader_settings:flush() end
+local function fmt(n)
+ if type(n)~="number" then return tostring(n or "") end
+ if n==math.floor(n) then return tostring(n) end
+ return string.format("%.1f",n)
+end
+function C.new(owner) return setmetatable({owner=owner},C) end
+function C:t(ru,en)
+ return tostring(G_reader_settings:readSetting("language","en")):lower():sub(1,2)=="ru" and ru or en
+end
+function C:open(route)
+ if self.view and not self.view.closed then
+  if route and self.view:frame().route~=route then self.view:push(route) end
+  return true
+ end
+ local r=self.owner
+ if r.closed then return false end
+ if r.ui.menu and r.ui.menu.menu_container then r.ui.menu:onCloseReaderMenu() end
+ self.view=View:new{controller=self,initial="root"}
+ if route and route~="root" then self.view:push(route) end
+ UI:show(self.view)
+ return true
+end
+function C:refreshSync()
+ if not self.view or self.view.closed or self.view.preview then return end
+ local route=self.view:frame().route
+ if route=="sync" or route=="sync_status" or route=="deluxe" then self.view:refresh() end
+end
+function C:refresh()
+ if self.view and not self.view.closed then self.view:refresh() end
+end
+function C:info(msg) UI:show(Info:new{text=msg}) end
+function C:confirm(msg,fn,ok)
+ UI:show(Confirm:new{text=msg,ok_text=ok or self:t("Подтвердить","Confirm"),
+  cancel_text=self:t("Отмена","Cancel"),ok_callback=function() fn();self:refresh() end})
+end
+function C:forceClose()
+ if self.view and not self.view.closed then UI:close(self.view) end
+end
+function C:close(v)
+ local s=self.owner.styles
+ if self:styleReady() and s.preview_active then
+  if v:frame().route~="close_draft" then v:push("close_draft") end
+ else self:forceClose() end
+end
+function C:number(label,value,lo,hi,step,unit,apply,desc)
+ local decimals=step<1
+ if type(value)~="number" or value~=value then value=lo end
+ value=math.max(lo,math.min(hi,value))
+ UI:show(Spin:new{title_text=label,value=value,value_min=lo,value_max=hi,value_step=step,
+  value_hold_step=step*5,precision=decimals and "%.1f" or "%d",unit=unit,wrap=false,
+  ok_always_enabled=true,info_text=desc,ok_text=self:t("Применить","Apply"),
+  cancel_text=self:t("Отмена","Cancel"),callback=function(w)
+   local val=decimals and math.floor(w.value*10+.5)/10 or w.value
+   apply(val);self:refresh()
+  end})
+end
+function C:choice(v,title,choices,current,apply)
+ v:push("choice",{title=title,choices=choices,current=current,apply=apply})
+end
+function C:integratedStyles()
+ local s=self.owner.styles
+ return s and s.settingsFields~=nil and s.settingsSections~=nil and s.named_ui~=nil
+end
+function C:styleReady()
+ local s=self.owner.styles
+ return self:integratedStyles() and s.format~=nil
+end
+function C:styleStatus()
+ local s=self.owner.styles
+ if not s then return self:t("Недоступно","Unavailable") end
+ if s.preview_active then return self:t("Не сохранено","Unsaved") end
+ if s.book_profile then return self:t("Для книги","This book") end
+ if s.global_profile then return self:t("Общий профиль","Global profile") end
+ return self:t("По умолчанию","Default")
+end
+function C:quickCategories(z)
+ local groups={
+  {key="nav",label=self:t("Навигация по книге","Reading navigation"),actions={"previous_page","next_page","previous_chapter","next_chapter","first_page","last_page","go_to_page","skim","history_back","history_forward","table_of_contents","book_map"}},
+  {key="book",label=self:t("Библиотека и закладки","Library and bookmarks"),actions={"library","recent_books","bookmarks","bookmark_toggle","bookmark_previous","bookmark_next","book_status","book_info","book_description","text_search","dictionary"}},
+  {key="screen",label=self:t("Экран и оформление","Screen and appearance"),actions={"rotate_left","rotate_right","rotate_180","orientation","night_mode","frontlight","light_toggle","full_refresh","font_bigger","font_smaller","visual_styles"}},
+  {key="sync",label=self:t("Синхронизация и сеть","Sync and network"),actions={"deluxe_push","deluxe_pull","deluxe_auto","energy_sync_progress","wifi_toggle","sync_settings","backup_settings"}},
+  {key="menu",label=self:t("Меню и настройки","Menus and settings"),actions={"main_menu","reading_settings","readerx_settings","edit_panel"}},
+ }
+ local seen={}
+ for _,g in ipairs(groups) do for _,a in ipairs(g.actions) do seen[a]=true end end
+ local other={}
+ for _,a in ipairs(z.quick_model.actions) do if not seen[a] then other[#other+1]=a end end
+ if #other>0 then groups[#groups+1]={key="other",label=self:t("Другие действия","Other actions"),actions=other} end
+ return groups
+end
+function C:zoneCategories(z)
+ local groups=self:quickCategories(z)
+ local by={}
+ for _,g in ipairs(groups) do for _,a in ipairs(g.actions) do by[a]=g.key end end
+ local out,lookup={},{}
+ for _,g in ipairs(groups) do local r={key=g.key,label=g.label,actions={}};lookup[g.key]=r;out[#out+1]=r end
+ local other={key="zone_other",label=self:t("Другие действия","Other actions"),actions={}}
+ for _,a in ipairs(z:settingsActions()) do
+  if a.id~=0 then
+   local dest=lookup[by[z.zones.COMMAND[a.id]]] or other
+   dest.actions[#dest.actions+1]=a.id
+  end
+ end
+ if #other.actions>0 then out[#out+1]=other end
+ local filtered={}
+ for _,g in ipairs(out) do if #g.actions>0 then filtered[#filtered+1]=g end end
+ return filtered
+end
+function C:previewPanel(v)
+ local z=self.owner.zones
+ local Panel=dofile(z.path.."/quick_panel.lua")
+ v:enterPreview()
+ local panel
+ panel=Panel:new{model=z.quick_model,config=z.quick_menu,path=z.path,
+  label=function(a) return z:settingsQuickLabel(a) end,available=function(a) return z:_quickAvailable(a) end,
+  dispatch=function() end}
+ -- Non-destructive preview: no actual book action or network call.
+ local close=panel.onCloseWidget
+ panel.onCloseWidget=function(w) close(w);if not v.closed then v:leavePreview() end end
+ UI:show(panel)
+end
+function C:testZones(v)
+ local z=self.owner.zones
+ local Preview=dofile(z.path.."/zone_preview.lua")
+ local g=self.owner.active and self.owner:geometry()
+ local p=Preview:new{model=z.zones,sizes=z.sizes,header=0,footer=g and g.footer_content or 0,
+  bottom_edge=g and g.bottom_edge or 0,test=true,hint=self:t("Тап — проверка. Удержание — назад.","Tap to test. Hold to return."),
+  blocked=self:t("Панель ReaderX","ReaderX bar"),label=function(i) return z:_shortActionName(z.profile.short[i]) end,
+  action_name=function(i) return z:_actionName(z.profile.short[i]) end,
+  back=function() if not v.closed then v:refresh() end end}
+ UI:show(p)
+end
+function C:saveNamed(v)
+ local s=self.owner.styles
+ local d
+ d=require("ui/widget/inputdialog"):new{title=self:t("Название профиля","Profile name"),input="",
+  input_hint=self:t("До 48 символов","Up to 48 characters"),allow_newline=false,
+  buttons={{{text=self:t("Отмена","Cancel"),id="close",callback=function() UI:close(d) end},
+   {text=self:t("Сохранить","Save"),is_enter_default=true,callback=function()
+    local name=d:getInputText()
+    local ok=s.named_ui.save(s,name,s.draft,false)
+    if ok then UI:close(d);v:refresh()
+    else self:info(self:t("Не удалось сохранить: проверь название, дубликаты и накопитель.","Could not save. Check name, duplicates and storage.")) end
+   end}}}}
+ UI:show(d);d:onShowKeyboard()
+end
+function C:page(frame,v)
+ local r=self.owner;local z=r.zones;local s=r.styles;local a=frame.args
+ local route=frame.route;local rows={};local title
+ local function t(ru,en) return self:t(ru,en) end
+ local function row(id,label,opts) opts=opts or {};opts.id=id;opts.label=label;rows[#rows+1]=opts end
+ local function section(label) rows[#rows+1]={kind="section",label=label} end
+ local function note(id,label,desc) row(id,label,{desc=desc,enabled=false}) end
+ local function nav(id,label,dest,args,desc,enabled,value,icon)
+  row(id,label,{arrow=true,desc=desc,enabled=enabled,value=value,icon=icon,action=function() v:push(dest,args) end})
+ end
+ local function action(id,label,fn,desc,enabled)
+  row(id,label,{desc=desc,enabled=enabled,action=fn})
+ end
+ local function toggle(id,label,value,fn,desc,enabled)
+  row(id,label,{toggle=value==true,desc=desc,enabled=enabled,action=function() fn(not value);v:refresh() end})
+ end
+ local function number(id,label,value,lo,hi,step,unit,fn,desc,display)
+  row(id,label,{value=display or fmt(value)..(unit or ""),arrow=true,desc=desc,
+   action=function() self:number(label,value,lo,hi,step,unit,fn,desc) end})
+ end
+ local function choice(id,label,value,choices,fn,desc,enabled)
+  local display
+  for _,c in ipairs(choices) do if c.key==value then display=c.label end end
+  row(id,label,{arrow=true,desc=desc or display,enabled=enabled,
+   action=function() self:choice(v,label,choices,value,fn) end})
+ end
+ local function draftActions()
+  section(t("ПРИМЕНЕНИЕ ОФОРМЛЕНИЯ","APPLY STYLES"))
+  note("draft_status",self:styleStatus(),s.preview_active and t("Изменения видны в книге, но ещё не сохранены.","Changes are visible in the book but not saved.") or nil)
+  action("style_preview",t("Посмотреть страницу","Preview page"),function() v:enterPreview() end)
+  action("style_book",t("Сохранить для этой книги","Save for this book"),function() s:_commit("book");v:refresh() end)
+  action("style_global",t("Сохранить для всех книг","Save for all books"),function()
+   self:confirm(t("Сделать текущее оформление общим? Особый профиль этой книги будет снят.","Make the current style global? This book override will be cleared."),function() s:_commit("global") end,t("Сохранить","Save"))
+  end)
+  action("style_revert",t("Отменить несохранённые изменения","Discard unsaved changes"),function() s:_revert();v:refresh() end,nil,s.preview_active)
+ end
+ if route=="root" then
+  title=t("Настройки ReaderX","ReaderX settings")
+  nav("text",t("Оформление текста","Text appearance"),"text",nil,t("Шрифт, поля, интервалы, стили глав","Font, margins, spacing, chapter styles"),nil,nil,"settings_text")
+  nav("layout",t("Интерфейс чтения","Reading interface"),"layout",nil,t("Колонтитулы, шкала и индикаторы","Header, footer, progress and indicators"),nil,nil,"settings_layout")
+  nav("zones",t("Зоны касания","Tap zones"),"zones",nil,t("Назначения, размеры, проверка","Assignments, sizes, test"),z~=nil,nil,"settings_zones")
+  nav("quick",t("Быстрая панель","Quick panel"),"quick",nil,t("Кнопки, ряды, внешний вид","Buttons, rows and appearance"),z~=nil,nil,"settings_quick")
+  nav("sync",t("Синхронизация","Synchronization"),"sync",nil,t("Автоматический обмен, Wi-Fi, серверы","Auto-sync, Wi-Fi, servers"),nil,nil,"settings_sync")
+  nav("profiles",t("Профили и обслуживание","Profiles and maintenance"),"profiles",nil,t("Сохранение, архивы, сброс","Save, archives, reset"),self:integratedStyles(),nil,"settings_profiles")
+  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.10",nil,nil,"book_info")
+ elseif route=="layout" then
+  title=t("Интерфейс чтения","Reading interface")
+  toggle("enabled",t("Колонтитулы ReaderX","ReaderX reading layout"),r.enabled,function(x) r.enabled=x;save("enabled",x);r:sync() end,t("В постраничном режиме FB2/EPUB и других поддерживаемых книг","In paginated supported books"))
+  choice("scale",t("Размер служебного текста","Status text size"),r.scale,{
+   {key=80,label=t("Мелкий","Small")},{key=100,label=t("Обычный","Normal")},{key=130,label=t("Крупный","Large")}},
+   function(x) r.scale=x;save("scale",x);r:freeText();if r.active then r:reflow() end end)
+  nav("spacing",t("Отступы и поля колонтитулов","Header and footer spacing"),"spacing")
+  toggle("subchapters",t("Отметки подглав на шкале","Subchapter ticks"),r.subchapter_ticks,function(x)
+   r.subchapter_ticks=x;save("subchapter_ticks",x);r.chapter_marker_cache=nil;r:refresh(true)
+  end)
+  section(t("ИНДИКАТОРЫ","INDICATORS"))
+  toggle("wifi_indicator",t("Wi-Fi","Wi-Fi"),r.show_wifi,function(x) r.show_wifi=x;save("show_wifi",x);r:refresh(true) end)
+  toggle("sync_indicator",t("Состояние синхронизации","Sync status"),r.show_sync,function(x) r.show_sync=x;save("show_sync",x);r:refresh(true) end)
+  action("layout_preview",t("Посмотреть страницу","Preview page"),function() v:enterPreview() end)
+ elseif route=="spacing" then
+  title=t("Отступы колонтитулов","Reading layout spacing")
+  for _,f in ipairs{{"top_edge",t("Верхняя строка от края","Header inset")},{"top_gap",t("От верхней строки до текста","Header to text")},{"bottom_gap",t("От текста до нижней панели","Text to footer")},{"bottom_edge",t("Нижняя строка от края","Footer inset")}} do
+   local k=f[1]
+   number(k,f[2],r.spacing[k] or 0,0,48,1,nil,function(x) r:setSpacing(k,x) end,nil,
+    r.spacing[k]==nil and (k=="top_gap" or k=="bottom_gap") and t("Как в KOReader","Native") or nil)
+  end
+  action("spacing_reset",t("Сбросить отступы","Reset spacing"),function()
+   self:confirm(t("Вернуть исходные отступы колонтитулов?","Restore default layout spacing?"),function()
+    r.spacing={};for _,k in ipairs{"top_edge","bottom_edge","top_gap","bottom_gap"} do G_reader_settings:delSetting("readerx_"..k) end
+    G_reader_settings:flush();if r.active then r:reflow() end
+   end)
+  end)
+  action("spacing_preview",t("Посмотреть страницу","Preview page"),function() v:enterPreview() end)
+ elseif route=="text" then
+  title=t("Оформление текста","Text appearance")
+  section(t("ТИПОГРАФИКА","TYPOGRAPHY"))
+  local fields=Typography.fields(r)
+  for _,f in ipairs(fields) do
+   if f.key=="font_size" or f.key=="line_spacing" then
+    number(f.key,f.label,f.value,f.min,f.max,f.step,f.unit,f.apply)
+   end
+  end
+  if #fields>0 then nav("margins",t("Поля текста","Text margins"),"margins") end
+  section(t("СТИЛИ ЭЛЕМЕНТОВ","ELEMENT STYLES"))
+  if self:styleReady() then
+   for _,f in ipairs(s:settingsSections()) do nav(f.key,f.label,"style",{section=f.key}) end
+   nav("style_apply",t("Применение и предпросмотр","Apply and preview"),"style_apply",nil,nil,nil,self:styleStatus())
+   nav("style_presets",t("Профили оформления","Style presets"),"profiles")
+  elseif s and r.legacy_styles and s.openEditor then
+   action("legacy_styles",t("Редактор установленного CrossReader","Installed CrossReader editor"),function() s:openEditor() end,t("Отдельный плагин; старый интерфейс.","Separate plugin; legacy interface."))
+  else note("unsupported",t("Стили FB2/EPUB недоступны","FB2/EPUB styles unavailable"),t("В этом формате доступна только штатная типографика.","Only native typography is available for this format.")) end
+ elseif route=="margins" then
+  title=t("Поля текста","Text margins")
+  for _,f in ipairs(Typography.fields(r)) do if f.key:match("^margin_") then number(f.key,f.label,f.value,f.min,f.max,f.step,f.unit,f.apply) end end
+  action("margin_preview",t("Посмотреть страницу","Preview page"),function() v:enterPreview() end)
+ elseif route=="style" and self:styleReady() then
+  local sec=a.section
+  title=t("Стиль текста","Text style")
+  for _,f in ipairs(s:settingsSections()) do if f.key==sec then title=f.label end end
+  for _,f in ipairs(s:settingsFields(sec)) do
+   local key,spec=f.key,f.spec
+   local apply=function(x) s:settingsApply(sec,key,x) end
+   if spec[1]=="bool" then toggle(key,f.label,f.value,apply)
+   elseif spec[1]=="number" then
+    local unit=(key=="size" or key=="left" or key=="right") and "%" or " em"
+    number(key,f.label,f.value,spec[2],spec[3],spec[4],unit,apply)
+   elseif spec[1]=="font" then
+    nav("font",f.label,"fonts",{section=sec},f.display)
+   elseif f.choices then choice(key,f.label,f.value,f.choices,apply) end
+  end
+  nav("style_apply",t("Применение и предпросмотр","Apply and preview"),"style_apply",nil,nil,nil,self:styleStatus())
+ elseif route=="fonts" and self:styleReady() then
+  title=t("Шрифт элемента","Element font")
+  local names=s:settingsFontNames(a.section) or {}
+  table.insert(names,1,"")
+  for i,name in ipairs(names) do
+   local current=s.draft[a.section].font==name
+   row("font:"..i,name=="" and t("Как в книге","Inherit from book") or name,{toggle=current,action=function()
+    if s:settingsApply(a.section,"font",name) then v:back() end
+   end})
+  end
+ elseif route=="style_apply" and self:styleReady() then
+  title=t("Применение оформления","Apply styles");draftActions()
+ elseif route=="close_draft" and self:styleReady() then
+  title=t("Оформление не сохранено","Unsaved styles")
+  note("draft",t("Сохранить изменения перед выходом?","Save style changes before leaving?"))
+  action("close_book",t("Сохранить для книги и выйти","Save for this book and exit"),function() if s:_commit("book") then self:forceClose() end end)
+  action("close_global",t("Сохранить для всех и выйти","Save globally and exit"),function()
+   self:confirm(t("Заменить общий профиль оформления?","Replace the global style?"),function() if s:_commit("global") then self:forceClose() end end)
+  end)
+  action("close_discard",t("Отменить изменения и выйти","Discard changes and exit"),function()
+   s:_revert();if not s.preview_active then self:forceClose() end
+  end)
+  action("close_cancel",t("Продолжить настройку","Continue editing"),function() v:back() end)
+ elseif route=="zones" and z then
+  title=t("Зоны касания","Tap zones")
+  toggle("grid_enabled",t("Использовать сетку 3 × 3","Enable 3 × 3 grid"),z.enabled,function(x) z.enabled=x;z:_save() end,nil,Device:isTouchDevice())
+  section(t("СХЕМА · ВЫБЕРИ ЗОНУ","MAP · SELECT A ZONE"))
+  rows[#rows+1]={kind="zonegrid",zones=z.zones,sizes=z.sizes,short=function(i) return z:_shortActionName(z.profile.short[i]) end,
+   name=function(i) return z:_actionName(z.profile.short[i]) end,choose=function(i) v:push("zone_action",{index=i}) end}
+  nav("zone_sizes",t("Размеры зон","Zone sizes"),"zone_sizes",nil,t("Четыре границы в процентах экрана","Four screen boundaries in percent"))
+  action("zone_test",t("Проверить тапы на весь экран","Test full-screen taps"),function() self:testZones(v) end)
+  nav("zone_assignments",t("Все назначения","All assignments"),"zone_assignments")
+  if z.ui.crossreadersync then nav("hold",t("Длительное нажатие для синхронизации","Long press to sync"),"zone_hold",nil,nil,nil,z.hold_zone==0 and t("Выкл.","Off") or tostring(z.hold_zone)) end
+ elseif route=="zone_sizes" and z then
+  title=t("Размеры зон","Zone sizes")
+  rows[#rows+1]={kind="zonegrid",zones=z.zones,sizes=z.sizes,short=function(i) return z:_shortActionName(z.profile.short[i]) end,
+   name=function(i) return z:_actionName(z.profile.short[i]) end,choose=function(i) v:push("zone_action",{index=i}) end}
+  for _,f in ipairs{{"left",t("Левый столбец","Left column")},{"right",t("Правый столбец","Right column")},{"top",t("Верхний ряд","Top row")},{"bottom",t("Нижний ряд","Bottom row")}} do
+   local k=f[1];local max=math.floor(100-z.zones.MIN_CENTER-z.sizes[z.zones.OPPOSITE[k]])
+   number(k,f[2],math.floor(z.sizes[k]+.5),z.zones.MIN_EDGE,max,1,"%",function(x) z:_setSizes(z.zones.setSize(z.sizes,k,x)) end,nil,fmt(z.sizes[k]).."%")
+  end
+  note("center",t("Центральная область","Center area"),fmt(100-z.sizes.left-z.sizes.right).."% × "..fmt(100-z.sizes.top-z.sizes.bottom).."%")
+  action("zone_reset",t("Вернуть равные трети","Reset equal thirds"),function()
+   self:confirm(t("Сбросить только размеры, сохранив назначения?","Reset sizes only, keeping assignments?"),function() z:_setSizes(z.zones.DEFAULT_SIZES) end)
+  end)
+ elseif route=="zone_assignments" and z then
+  title=t("Назначения зон","Zone assignments")
+  for i=1,9 do local index=i
+   nav("zone:"..i,t("Зона ","Zone ")..i,"zone_action",{index=index},z:_actionName(z.profile.short[i]))
+  end
+ elseif route=="zone_hold" and z then
+  title=t("Удержание для синхронизации","Hold to sync")
+  for i=0,9 do local n=i
+   row("hold:"..i,i==0 and t("Выключено","Off") or t("Зона ","Zone ")..i,{toggle=z.hold_zone==i,action=function()
+    z.hold_zone=n;z._energy_hold_consumed=false;G_reader_settings:saveSetting("crossreader_energy_sync_hold_zone",n);G_reader_settings:flush()
+    z:_registerEnergyHold();v:back()
+   end})
+  end
+ elseif route=="zone_action" and z then
+  title=t("Зона ","Zone ")..a.index
+  note("current",t("Текущее действие","Current action"),z:_actionName(z.profile.short[a.index]))
+  local depth=#v.stack-1
+  local function selectAction(id)
+   z.profile.short[a.index]=id;z:_save();v:popTo(depth)
+  end
+  row("none",t("Нет действия","No action"),{toggle=z.profile.short[a.index]==0,action=function() selectAction(0) end})
+  for _,g in ipairs(self:zoneCategories(z)) do
+   nav(g.key,g.label,"action_group",{title=g.label,items=g.actions,label=function(id) return z:_actionName(id) end,
+    selected=z.profile.short[a.index],apply=selectAction})
+  end
+ elseif route=="quick" and z then
+  title=t("Быстрая панель","Quick panel")
+  section(t("РАСКЛАДКА · ВЫБЕРИ КНОПКУ","LAYOUT · SELECT A BUTTON"))
+  rows[#rows+1]={kind="quickgrid",model=z.quick_model,config=z.quick_menu,path=z.path,
+   name=function(a2) return z:settingsQuickLabel(a2) end,choose=function(ri,ci) v:push("quick_cell",{row=ri,col=ci}) end}
+  nav("quick_rows",t("Ряды и позиции","Rows and positions"),"quick_rows",nil,nil,nil,tostring(#z.quick_menu.rows))
+  nav("quick_appearance",t("Внешний вид и положение","Appearance and position"),"quick_appearance")
+  action("quick_preview",t("Предпросмотр на странице","Preview on page"),function() self:previewPanel(v) end)
+  action("quick_reset",t("Восстановить стандартную раскладку","Restore default layout"),function()
+   self:confirm(t("Заменить все кнопки и параметры панели стандартными?","Replace all buttons and panel settings with defaults?"),function() z:_setQuickMenu(z.quick_model.default()) end)
+  end)
+  local old=G_reader_settings:readSetting("crossreader_quick_menu_v1")
+  if type(old)=="table" then action("quick_import",t("Перенести старые кнопки","Import old buttons"),function()
+   local model,n=z.quick_model.fromLegacy(old)
+   self:confirm(t("Заменить раскладку? Не поместятся кнопок: ","Replace layout? Unfitted buttons: ")..n,function() z:_setQuickMenu(model) end)
+  end) end
+ elseif route=="quick_appearance" and z then
+  title=t("Внешний вид панели","Panel appearance")
+  local q=z.quick_menu
+  local function apply(k) return function(x) z:_setQuickMenu(z.quick_model.set(z.quick_menu,k,x)) end end
+  number("size",t("Размер кнопок","Button size"),q.size,42,90,1,nil,apply("size"))
+  number("icon",t("Размер иконок","Icon size"),q.icon,32,70,1,"%",apply("icon"))
+  choice("align",t("Выравнивание рядов","Row alignment"),q.align,{{key="left",label=t("Слева","Left")},{key="center",label=t("По центру","Center")},{key="right",label=t("Справа","Right")}},apply("align"))
+  choice("anchor",t("Положение панели","Panel position"),q.anchor,{{key="tap",label=t("У касания","At tap")},{key="top",label=t("Сверху","Top")},{key="center",label=t("По центру","Center")},{key="bottom",label=t("Снизу","Bottom")}},apply("anchor"))
+  toggle("keep_empty",t("Показывать пустые позиции","Keep empty positions"),q.keep_empty,apply("keep_empty"))
+  rows[#rows+1]={kind="quickgrid",model=z.quick_model,config=q,path=z.path,name=function(a2) return z:settingsQuickLabel(a2) end,choose=function(ri,ci) v:push("quick_cell",{row=ri,col=ci}) end}
+  action("quick_preview",t("Предпросмотр на странице","Preview on page"),function() self:previewPanel(v) end)
+ elseif route=="quick_rows" and z then
+  title=t("Ряды и позиции","Rows and positions")
+  for ri,rr in ipairs(z.quick_menu.rows) do nav("row:"..ri,t("Ряд ","Row ")..ri,"quick_row",{row=ri},nil,nil,tostring(#rr)) end
+  action("add_row",t("+ Добавить ряд","+ Add row"),function()
+   if z:_setQuickMenu(z.quick_model.addRow(z.quick_menu)) then v:push("quick_row",{row=#z.quick_menu.rows}) end
+  end,nil,#z.quick_menu.rows<z.quick_model.MAX_ROWS)
+ elseif route=="quick_row" and z and z.quick_menu.rows[a.row] then
+  title=t("Ряд ","Row ")..a.row
+  for ci,aa in ipairs(z.quick_menu.rows[a.row]) do nav("cell:"..ci,t("Кнопка ","Button ")..ci,"quick_cell",{row=a.row,col=ci},z:settingsQuickLabel(aa)) end
+  action("add_cell",t("+ Добавить позицию","+ Add position"),function() z:_setQuickMenu(z.quick_model.addCell(z.quick_menu,a.row));v:refresh() end,nil,#z.quick_menu.rows[a.row]<z.quick_model.MAX_COLUMNS)
+  action("remove_row",t("Удалить ряд","Remove row"),function()
+   self:confirm(t("Удалить ряд со всеми его кнопками?","Remove this row and all its buttons?"),function() z:_setQuickMenu(z.quick_model.removeRow(z.quick_menu,a.row));v:back() end)
+  end,nil,#z.quick_menu.rows>1)
+ elseif route=="quick_cell" and z and z.quick_menu.rows[a.row] and z.quick_menu.rows[a.row][a.col] then
+  title=t("Кнопка ","Button ")..a.row.."."..a.col
+  local current=z.quick_menu.rows[a.row][a.col]
+  note("current",t("Текущее действие","Current action"),z:settingsQuickLabel(current))
+  nav("choose_action",t("Назначить действие","Assign action"),"quick_action",{row=a.row,col=a.col})
+  local function move(delta)
+   local old=z.quick_menu;local dest=z.quick_model.move(old,a.row,a.col,delta)
+   if not dest then return end
+   local slots,idx={},nil
+   for ri,rr in ipairs(old.rows) do for ci in ipairs(rr) do slots[#slots+1]={ri,ci};if ri==a.row and ci==a.col then idx=#slots end end end
+   local d=slots[idx+delta]
+   if z:_setQuickMenu(dest) then
+    a.row,a.col=d[1],d[2]
+    local parent=v.stack[#v.stack-1]
+    if parent and parent.route=="quick_row" then parent.args.row=d[1] end
+    v:refresh()
+   end
+  end
+  action("move_prev",t("Сдвинуть влево","Move left"),function() move(-1) end,nil,z.quick_model.move(z.quick_menu,a.row,a.col,-1)~=nil)
+  action("move_next",t("Сдвинуть вправо","Move right"),function() move(1) end,nil,z.quick_model.move(z.quick_menu,a.row,a.col,1)~=nil)
+  action("clear_cell",t("Очистить назначение","Clear action"),function() z:_setQuickMenu(z.quick_model.replace(z.quick_menu,a.row,a.col,"none"));v:refresh() end,nil,current~="none")
+  action("delete_cell",t("Удалить позицию","Remove position"),function()
+   self:confirm(t("Удалить позицию из ряда?","Remove this position?"),function() z:_setQuickMenu(z.quick_model.removeCell(z.quick_menu,a.row,a.col));v:back() end)
+  end,nil,#z.quick_menu.rows[a.row]>1)
+ elseif route=="quick_action" and z then
+  title=t("Назначение кнопки ","Assign button ")..a.row.."."..a.col
+  local current=z.quick_menu.rows[a.row][a.col];local depth=#v.stack-1
+  local function apply(action_id)
+   if z:_setQuickMenu(z.quick_model.replace(z.quick_menu,a.row,a.col,action_id)) then v:popTo(depth) end
+  end
+  row("none",t("Нет действия","No action"),{toggle=current=="none",action=function() apply("none") end})
+  for _,g in ipairs(self:quickCategories(z)) do
+   nav(g.key,g.label,"action_group",{title=g.label,items=g.actions,label=function(id) return z:settingsQuickLabel(id) end,selected=current,apply=apply})
+  end
+ elseif route=="action_group" then
+  title=a.title
+  for _,id in ipairs(a.items) do local selected=id
+   row("action:"..tostring(id),a.label(id),{toggle=a.selected==id,action=function() a.apply(selected) end})
+  end
+ elseif route=="choice" then
+  title=a.title
+  for _,c in ipairs(a.choices) do row("choice:"..tostring(c.key),c.label,{toggle=a.current==c.key,action=function() a.apply(c.key);v:back() end}) end
+ elseif route=="sync" then
+  title=t("Синхронизация","Synchronization")
+  local p=Sync.find(r.ui)
+  section(t("АВТОМАТИЧЕСКАЯ СИНХРОНИЗАЦИЯ","AUTO-SYNC"))
+  if p then
+   toggle("auto",t("Автосинхронизация документов","Auto-sync documents"),p.store.data.settings.auto_sync==true,function(x)
+    p.store.data.settings.auto_sync=x;p.store:flush()
+   end)
+  else note("no_client",t("Deluxe-Sync недоступен","Deluxe-Sync unavailable"),t("Установи и настрой клиент для обмена.","Install and configure the sync client.")) end
+  number("interval",t("Периодическая отправка","Periodic push"),r.sync_interval,0,120,1,t(" мин"," min"),function(x) r:setSyncInterval(x) end,
+   t("Только при изменении позиции; 0 — выключено.","Only changed positions; 0 disables."),
+   r.sync_interval==0 and t("Выкл.","Off") or nil)
+  local modes={{key="online",label=t("Только при доступной сети","Only when online")}}
+  if r.sync_control:canQuietWifi() then
+   modes[#modes+1]={key="temporary",label=t("Тихо включать и выключать","Silently enable and restore")}
+   modes[#modes+1]={key="leave_on",label=t("Тихо включать, оставлять включённым","Silently enable and leave on")}
+  end
+  local quiet=r.sync_control:canQuietWifi()
+  choice("wifi_mode",t("Управление Wi-Fi","Wi-Fi behavior"),r.sync_wifi_mode,modes,function(x) r:setSyncWifiMode(x) end,
+   not quiet and t("Тихое подключение доступно на Kindle.","Silent connection is available on Kindle.") or nil)
+  section(t("РУЧНОЕ УПРАВЛЕНИЕ","MANUAL SYNC"))
+  action("push",t("Отправить позицию","Push progress"),function() r.ui:handleEvent(Event:new("DeluxeSyncPushProgress")) end,nil,Sync.available(r.ui,"deluxe_push"))
+  action("pull",t("Получить позицию","Pull progress"),function() r.ui:handleEvent(Event:new("DeluxeSyncPullProgress")) end,nil,Sync.available(r.ui,"deluxe_pull"))
+  action("energy",t("Wi-Fi → отправить → выключить","Wi-Fi → push → off"),function() r:energySync() end,nil,r:canEnergySync())
+  nav("deluxe",t("Настройки Deluxe-Sync","Deluxe-Sync settings"),"deluxe",nil,t("Серверы, конфликты, очередь","Servers, conflicts and queue"),p~=nil)
+  nav("sync_status",t("Состояние синхронизации","Sync status"),"sync_status")
+ elseif route=="deluxe" then
+  title="Deluxe-Sync"
+  local p=Sync.find(r.ui)
+  if p then
+   local strategies={{key="silent",label=t("Тихо","Silently")},{key="prompt",label=t("Спрашивать","Prompt")},{key="never",label=t("Никогда","Never")}}
+   section(t("КОНФЛИКТЫ ПОЗИЦИИ","POSITION CONFLICTS"))
+   for _,f in ipairs{{"sync_forward",t("Более новая позиция","Newer position")},{"sync_backward",t("Более старая позиция","Older position")}} do
+    local key=f[1]
+    choice(key,f[2],p.store.data.settings[key],strategies,function(x) p.store.data.settings[key]=x;p.store:flush() end)
+   end
+   section(t("СЕРВЕРЫ И ОБСЛУЖИВАНИЕ","SERVERS AND MAINTENANCE"))
+   action("servers",t("Серверы","Servers"),function()
+    if #p.store:listServers()==0 then p:showServerOnboarding() else p:showServers() end
+   end,t("Включено: ","Enabled: ")..#p.store:getEnabledServers())
+   action("queue",t("Очередь отправки","Queued updates"),function() p:showQueuedUpdates() end,t("Записей: ","Items: ")..(p.queue and p.queue:count() or 0),p.queue~=nil)
+   action("deluxe_more",t("Дополнительные настройки Deluxe-Sync","More Deluxe-Sync settings"),function()
+    -- This external plugin owns its own settings and account dialogs.
+    local menu={};p:addToMainMenu(menu)
+    local entry=menu.progress_sync_deluxe
+    if entry then
+     if #p.store:listServers()==0 then p:showServerOnboarding()
+     else
+      local items=entry.sub_item_table_func and entry.sub_item_table_func() or entry.sub_item_table
+      v:push("external",{title="Deluxe-Sync",items=items or {}})
+     end
+    end
+   end)
+  end
+ elseif route=="external" then
+  title=a.title
+  for i,item in ipairs(a.items or {}) do
+   local label=item.text_func and item.text_func() or item.text or ""
+   local enabled=item.enabled~=false and (not item.enabled_func or item.enabled_func())
+   local checked
+   if item.checked_func then checked=item.checked_func() elseif item.checked~=nil then checked=item.checked end
+   row("external:"..i,label,{enabled=enabled,toggle=checked,arrow=item.sub_item_table~=nil,
+    action=function()
+     local sub=item.sub_item_table_func and item.sub_item_table_func() or item.sub_item_table
+     if sub and #sub>0 then v:push("external",{title=label,items=sub})
+     elseif item.callback then item.callback();v:refresh() end
+    end})
+  end
+ elseif route=="sync_status" then
+  title=t("Состояние синхронизации","Sync status")
+  local state=r.sync_control:status() or (r.sync_bridge and r.sync_bridge:state()) or "idle"
+  local states={
+   {"sent","✓",t("Позиция отправлена всем серверам","Position sent to all servers")},
+   {"dirty","↑",t("Локальная позиция изменилась","Local position changed")},
+   {"received","↓",t("Получена позиция; не обязательно принята","Remote position fetched, not necessarily accepted")},
+   {"busy","↻",t("Выполняется обмен","Sync in progress")},
+   {"queued","◷",t("Ожидает отправки","Queued")},
+   {"error","!",t("Ошибка","Error")},
+   {"mixed","◐",t("Разные результаты серверов","Mixed server results")},
+   {"empty","⇣",t("Сервер не вернул позицию","Empty server response")},
+   {"idle","⊘",t("Нет результата в этом сеансе","No known result this session")},
+  }
+  for _,st in ipairs(states) do if st[1]==state then note("status",t("Текущий статус","Current status"),st[2].."  "..st[3]) end end
+  action("refresh",t("Обновить статус","Refresh status"),function() v:refresh() end)
+  section(t("ОБОЗНАЧЕНИЯ","LEGEND"))
+  for _,st in ipairs(states) do note(st[1],st[2].."  "..st[3]) end
+  note("hint",t("Статус отправки не подтверждает получение другим устройством.","Sent status does not confirm delivery to another device."))
+ elseif route=="profiles" and s then
+  title=t("Профили и обслуживание","Profiles and maintenance")
+  if self:styleReady() then
+   section(t("ОФОРМЛЕНИЕ","STYLES"))
+   note("profile_status",self:styleStatus())
+   for _,f in ipairs{{"classic",t("Классический профиль","Classic preset")},{"compact",t("Компактный профиль","Compact preset")}} do
+    local key=f[1]
+    action(key,f[2],function() s:_update(s.styles.copy(s.styles.PRESETS[key]));v:refresh() end,t("Загрузить для предпросмотра","Load as preview"))
+   end
+   nav("style_apply",t("Применение и предпросмотр","Apply and preview"),"style_apply")
+   action("named_save",t("Сохранить под именем","Save named profile"),function() self:saveNamed(v) end,nil,s.named_profiles~=nil)
+  end
+  nav("named",t("Именованные профили","Named profiles"),"named",nil,nil,s.named_profiles~=nil,s.named_profiles and tostring(#s.named_profiles.profiles) or nil)
+  section(t("АРХИВЫ","ARCHIVES"))
+  action("export",t("Создать архив оформления","Export style archive"),function() dofile(s.path.."/portable_ui.lua").export(s);v:refresh() end)
+  nav("archives",t("Восстановить из архива","Restore from archive"),"archives")
+  if self:styleReady() then
+   section(t("СБРОС","RESET"))
+   action("reset_book",t("Сбросить профиль книги","Reset book style"),function()
+    self:confirm(t("Удалить особое оформление текущей книги?","Remove the current book style override?"),function() s:_reset_book() end)
+   end)
+   action("reset_all",t("Сбросить общий профиль и книгу","Reset global and book style"),function()
+    self:confirm(t("Удалить общий профиль и профиль этой книги? Именованные профили останутся.","Remove global and current book styles? Named profiles remain."),function() s:_clear_global_and_book() end)
+   end)
+  end
+ elseif route=="named" and s then
+  title=t("Именованные профили","Named profiles")
+  local names=s.named_profiles and s.named_library.names(s.named_profiles) or {}
+  if #names==0 then note("empty",t("Нет сохранённых профилей","No saved profiles")) end
+  for i,name in ipairs(names) do nav("named:"..i,name,"named_profile",{name=name}) end
+  if self:styleReady() then action("save_named",t("+ Сохранить новый профиль","+ Save new profile"),function() self:saveNamed(v) end,nil,s.named_profiles~=nil) end
+ elseif route=="named_profile" and s then
+  title=a.name
+  local original=s.named_profiles and s.named_library.find(s.named_profiles,a.name)
+  if original then
+   if self:styleReady() then
+    action("preview_named",t("Загрузить для предпросмотра","Load as preview"),function()
+     if not s.named_ui.available_fonts(original) then return self:info(t("В профиле есть отсутствующий шрифт.","A required font is not installed.")) end
+     if s:_update(original) then v:push("style_apply") end
+    end)
+    action("overwrite_named",t("Перезаписать текущим оформлением","Overwrite with current style"),function()
+     self:confirm(t("Перезаписать профиль «","Overwrite profile “")..a.name..t("»?","”?"),function()
+      if not equal(original,s.named_library.find(s.named_profiles,a.name)) then return self:info(t("Профиль изменился. Повтори выбор.","Profile changed. Retry.")) end
+      if not s.named_ui.save(s,a.name,s.draft,true) then self:info(t("Сохранение не подтверждено.","Save not verified.")) end
+     end)
+    end)
+   end
+   action("delete_named",t("Удалить профиль","Delete profile"),function()
+    self:confirm(t("Удалить именованный профиль? Текущее оформление не изменится.","Delete the named profile? Active style is unchanged."),function()
+     if not equal(original,s.named_library.find(s.named_profiles,a.name)) then return self:info(t("Профиль изменился.","Profile changed.")) end
+     if s.named_ui.delete(s,a.name) then v:back() else self:info(t("Удаление не подтверждено.","Deletion not verified.")) end
+    end,t("Удалить","Delete"))
+   end)
+  else note("missing",t("Профиль не найден","Profile not found")) end
+ elseif route=="archives" and s then
+  title=t("Архивы оформления","Style archives")
+  local p=dofile(s.path.."/portable_ui.lua")
+  local names=p.listArchives()
+  if #names==0 then note("empty",t("Нет архивов CRPREF1","No CRPREF1 archives")) end
+  for i,name in ipairs(names) do nav("archive:"..i,name,"archive",{name=name}) end
+ elseif route=="archive" and s then
+  title=t("Архив оформления","Style archive")
+  local p=dofile(s.path.."/portable_ui.lua");local archive=p.readArchive(a.name)
+  note("filename",a.name)
+  if archive then
+   action("import_named",t("Импортировать именованные профили","Import named profiles"),function() p.import_named(s,a.name,archive) end)
+   action("import_style",t("Предпросмотр общего оформления","Preview global style"),function()
+    if p.preview_global(s,archive.global_style) then v:push("style_apply") end
+   end,nil,self:styleReady() and archive.global_style~=nil)
+   action("import_zones",t("Восстановить назначения зон 3 × 3","Restore 3 × 3 tap assignments"),function() p.import_zones(s,archive.tap_grid,a.name,archive) end,nil,archive.tap_grid~=nil)
+  else note("invalid",t("Архив повреждён или недоступен","Archive missing or invalid")) end
+ elseif route=="about" then
+  title=t("О ReaderX","About ReaderX")
+  note("version","ReaderX 1.0.0-beta.10",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
+  note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
+ else
+  title=t("Настройки","Settings")
+  note("unavailable",t("Раздел недоступен","Section unavailable"))
+ end
+ return {title=title,rows=rows}
+end
+return C

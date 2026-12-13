@@ -1,0 +1,274 @@
+integrated_qa 600x800
+PASS active with reserved margins 21 48 18 33
+PASS page progress and chapter 7 352 Глава 1. Дорога к реке 7 11
+PASS disable restores stock reader and position
+PASS reenable preserves position
+PASS continuous scroll uses native interface
+PASS paged mode reactivates
+PASS ruler tap navigates accurately 179 352
+PASS normal text area tap not intercepted
+PASS large status text keeps reserved margins
+PASS chapter markers and normal scale
+PASS unified native menu and independent modules
+PASS black text and four independent offsets 25 48
+PASS style preview, verified per-book save and named profile
+PASS style reset and named profile removal
+PASS quick panel, editing and opt-in tap grid
+PASS precise native typography controls
+PASS TOTAL 16
+integrated_qa 1236x1648
+PASS active with reserved margins 43 99 37 68
+PASS page progress and chapter 7 352 Глава 1. Дорога к реке 7 11
+PASS disable restores stock reader and position
+PASS reenable preserves position
+PASS continuous scroll uses native interface
+PASS paged mode reactivates
+PASS ruler tap navigates accurately 195 384
+PASS normal text area tap not intercepted
+PASS large status text keeps reserved margins
+PASS chapter markers and normal scale
+PASS unified native menu and independent modules
+PASS black text and four independent offsets 51 99
+PASS style preview, verified per-book save and named profile
+PASS style reset and named profile removal
+PASS quick panel, editing and opt-in tap grid
+PASS precise native typography controls
+PASS TOTAL 16
+touch_chapters_qa 600x800
+PASS zone 1 native tap-to-turn off 10 11
+PASS zone 2 native tap-to-turn off 11 12
+PASS zone 3 native tap-to-turn off 12 13
+PASS zone 4 native tap-to-turn off 13 14
+PASS zone 5 native tap-to-turn off 14 15
+PASS zone 6 native tap-to-turn off 15 16
+PASS zone 7 native tap-to-turn off 16 17
+PASS zone 8 native tap-to-turn off 17 18
+PASS zone 9 native tap-to-turn off 18 19
+PASS no-action cell consumes tap with native tap-to-turn on
+PASS middle-center quick panel with native tap-to-turn off
+PASS ruler takes priority over grid
+PASS actual TOC boundaries 31 pages 372
+PASS nonuniform intervals 6 32
+PASS chapter map rebuilt after pagination change 372 450
+PASS TOTAL 15
+touch_chapters_qa 1236x1648
+PASS zone 1 native tap-to-turn off 10 11
+PASS zone 2 native tap-to-turn off 11 12
+PASS zone 3 native tap-to-turn off 12 13
+PASS zone 4 native tap-to-turn off 13 14
+PASS zone 5 native tap-to-turn off 14 15
+PASS zone 6 native tap-to-turn off 15 16
+PASS zone 7 native tap-to-turn off 16 17
+PASS zone 8 native tap-to-turn off 17 18
+PASS zone 9 native tap-to-turn off 18 19
+PASS no-action cell consumes tap with native tap-to-turn on
+PASS middle-center quick panel with native tap-to-turn off
+PASS ruler takes priority over grid
+PASS actual TOC boundaries 31 pages 387
+PASS nonuniform intervals 12 66
+PASS chapter map rebuilt after pagination change 387 450
+PASS TOTAL 15
+zone_sizes_qa 600x800
+PASS resized zone 1
+PASS resized zone 2
+PASS resized zone 3
+PASS resized zone 4
+PASS resized zone 5
+PASS resized zone 6
+PASS resized zone 7
+PASS resized zone 8
+PASS resized zone 9
+PASS changed boundary differs from equal thirds
+PASS new middle zone opens quick panel
+PASS real numeric dialog updates one edge without changing others
+PASS actual-size schematic and reserved bars
+PASS tapping preview selects correct resized zone without paging
+PASS reset restores exact original thirds
+PASS asymmetric sizes persisted, independent action profile retained
+PASS TOTAL 16
+zone_sizes_qa 1236x1648
+PASS resized zone 1
+PASS resized zone 2
+PASS resized zone 3
+PASS resized zone 4
+PASS resized zone 5
+PASS resized zone 6
+PASS resized zone 7
+PASS resized zone 8
+PASS resized zone 9
+PASS changed boundary differs from equal thirds
+PASS new middle zone opens quick panel
+PASS real numeric dialog updates one edge without changing others
+PASS actual-size schematic and reserved bars
+PASS tapping preview selects correct resized zone without paging
+PASS reset restores exact original thirds
+PASS asymmetric sizes persisted, independent action profile retained
+PASS TOTAL 16
+zone_sizes_restart_qa 600x800
+PASS all four resized edges, action assignment and opt-in state survive process restart
+zone_sizes_restart_qa 1236x1648
+PASS all four resized edges, action assignment and opt-in state survive process restart
+field_fixes_qa 600x800
+PASS native re-registration retains grid priority
+PASS late legacy map cannot replace ReaderX controller
+PASS middle-column boundary sample 1 y=174
+PASS middle-column boundary sample 2 y=178
+PASS middle-column boundary sample 3 y=574
+PASS middle-column boundary sample 4 y=578
+PASS middle-column boundary sample 5 y=765
+PASS full-screen diagnostic coordinates and reserved ruler match
+PASS quick panel invokes native 180 rotation without changing reading position
+PASS second 180 rotation returns to original orientation
+PASS disabled grid restores exact native dispatch order
+PASS TOTAL 11
+field_fixes_qa 1236x1648
+PASS native re-registration retains grid priority
+PASS late legacy map cannot replace ReaderX controller
+PASS middle-column boundary sample 1 y=360
+PASS middle-column boundary sample 2 y=364
+PASS middle-column boundary sample 3 y=1184
+PASS middle-column boundary sample 4 y=1188
+PASS middle-column boundary sample 5 y=1578
+PASS full-screen diagnostic coordinates and reserved ruler match
+PASS quick panel invokes native 180 rotation without changing reading position
+PASS second 180 rotation returns to original orientation
+PASS disabled grid restores exact native dispatch order
+PASS TOTAL 11
+quick_panel_qa 600x800
+PASS real tap opens anchored compact five-icon panel
+PASS outside dismissal does not turn page
+PASS configured two rows of five with icons
+PASS actual icon tap closes and turns page exactly once
+PASS edge anchored panel remains on screen
+PASS default recent-books action opens native history
+PASS empty configuration uses library fallback
+PASS fixed ten-slot settings persisted
+PASS TOTAL 8
+quick_panel_qa 1236x1648
+PASS real tap opens anchored compact five-icon panel
+PASS outside dismissal does not turn page
+PASS configured two rows of five with icons
+PASS actual icon tap closes and turns page exactly once
+PASS edge anchored panel remains on screen
+PASS default recent-books action opens native history
+PASS empty configuration uses library fallback
+PASS fixed ten-slot settings persisted
+PASS TOTAL 8
+quick_custom_qa 600x800
+PASS real variable 6/3/4 rows; center anchor; size and icon scale
+PASS retained empty position does not act or close
+PASS visual editor assigns empty position via real tap
+PASS reorder across slots preserves both commands
+PASS row editor adds position
+PASS editor adds independent row
+PASS right-aligned rows and bottom placement
+PASS font increase icon performs real native action
+PASS font decrease icon restores previous value
+PASS optional settings icon opens unified panel editor
+PASS custom shape/options persisted
+PASS TOTAL 11
+quick_custom_qa 1236x1648
+PASS real variable 6/3/4 rows; center anchor; size and icon scale
+PASS retained empty position does not act or close
+PASS visual editor assigns empty position via real tap
+PASS reorder across slots preserves both commands
+PASS row editor adds position
+PASS editor adds independent row
+PASS right-aligned rows and bottom placement
+PASS font increase icon performs real native action
+PASS font decrease icon restores previous value
+PASS optional settings icon opens unified panel editor
+PASS custom shape/options persisted
+PASS TOTAL 11
+quick_actions_qa 600x800
+PASS default next chapter icon
+PASS default previous chapter icon
+PASS default clockwise rotation icon
+PASS default counterclockwise rotation icon
+PASS visual editor changes tenth position
+PASS TOTAL 5
+quick_actions_qa 1236x1648
+PASS default next chapter icon
+PASS default previous chapter icon
+PASS default clockwise rotation icon
+PASS default counterclockwise rotation icon
+PASS visual editor changes tenth position
+PASS TOTAL 5
+sync_control_qa 600x800
+PASS real ReaderX interval setting saved; timer armed
+PASS offline interval does not turn on Wi-Fi
+PASS real quick-panel energy button starts radio session without early push
+PASS actual HTTP request begins only after connection
+PASS HTTP 200 received before radio switched off
+PASS unchanged position skipped
+PASS periodic changed position sent online; Wi-Fi left alone
+PASS Deluxe-Sync auto-sync off suppresses periodic sending
+PASS HTTP 401 not marked successful, existing Wi-Fi preserved
+PASS HTTP failure queues through Deluxe-Sync, temporary radio restored
+PASS zero interval stops timer
+PASS TOTAL 11
+sync_control_qa 1236x1648
+PASS real ReaderX interval setting saved; timer armed
+PASS offline interval does not turn on Wi-Fi
+PASS real quick-panel energy button starts radio session without early push
+PASS actual HTTP request begins only after connection
+PASS HTTP 200 received before radio switched off
+PASS unchanged position skipped
+PASS periodic changed position sent online; Wi-Fi left alone
+PASS Deluxe-Sync auto-sync off suppresses periodic sending
+PASS HTTP 401 not marked successful, existing Wi-Fi preserved
+PASS HTTP failure queues through Deluxe-Sync, temporary radio restored
+PASS zero interval stops timer
+PASS TOTAL 11
+deluxe_sync_qa 600x800
+PASS original plugin loaded and Russian catalog selected
+PASS three assignable Deluxe-Sync icons enabled
+PASS real quick-panel push starts HTTP request
+PASS HTTP 200 confirms current position sent
+PASS three radio states and footer icons render (simulated hardware)
+PASS changed local position no longer marked sent
+PASS remote record fetched; not marked applied
+PASS empty server response distinguished
+PASS HTTP 401 produces error
+PASS failed HTTP push enters original Deluxe-Sync queue
+PASS original queue retry confirms sent
+PASS toggle uses original auto-sync setting
+PASS indicators can be hidden independently
+PASS disabled action without enabled server; observer detached
+PASS TOTAL 14
+deluxe_sync_qa 1236x1648
+PASS original plugin loaded and Russian catalog selected
+PASS three assignable Deluxe-Sync icons enabled
+PASS real quick-panel push starts HTTP request
+PASS HTTP 200 confirms current position sent
+PASS three radio states and footer icons render (simulated hardware)
+PASS changed local position no longer marked sent
+PASS remote record fetched; not marked applied
+PASS empty server response distinguished
+PASS HTTP 401 produces error
+PASS failed HTTP push enters original Deluxe-Sync queue
+PASS original queue retry confirms sent
+PASS toggle uses original auto-sync setting
+PASS indicators can be hidden independently
+PASS disabled action without enabled server; observer detached
+PASS TOTAL 14
+quiet_sync_qa 600x800
+PASS quiet mode persisted
+PASS periodic connection uses native restore not scanning dialog
+PASS real HTTP confirmed before quiet radio off; no UI show
+PASS unchanged does not wake radio
+PASS existing Wi-Fi stays on
+PASS leave-on success keeps radio
+PASS quiet HTTP failure restores radio; footer only
+PASS zero interval stops scheduling
+PASS TOTAL 8
+quiet_sync_qa 1236x1648
+PASS quiet mode persisted
+PASS periodic connection uses native restore not scanning dialog
+PASS real HTTP confirmed before quiet radio off; no UI show
+PASS unchanged does not wake radio
+PASS existing Wi-Fi stays on
+PASS leave-on success keeps radio
+PASS quiet HTTP failure restores radio; footer only
+PASS zero interval stops scheduling
+PASS TOTAL 8

@@ -1,0 +1,4 @@
+PASS unified settings open and close with released LibraryX 2.0.0
+PASS ReaderX library action opens actual LibraryX catalog
+PASS settings reopen after library without stale view
+PASS TOTAL 3
