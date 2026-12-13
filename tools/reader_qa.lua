@@ -78,7 +78,7 @@ return function(plugin,base)
                                     assert(m.top>=g.header and m.bottom>=g.footer)
                                     pass("large status text keeps reserved margins")
                                     plugin.scale=100;plugin:freeText();plugin:reflow()
-                                    plugin.chapter_ticks=true
+                                    plugin.subchapter_ticks=true
                                     later(.35,function()
                                         shot("06-chapter-ticks")
                                         pass("chapter markers and normal scale")

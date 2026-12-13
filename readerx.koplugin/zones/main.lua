@@ -133,12 +133,13 @@ end
 function CrossReaderZones:_save()
     G_reader_settings:saveSetting("crossreader_zones_profile", self.profile)
     G_reader_settings:saveSetting("crossreader_zones_enabled", self.enabled)
+    G_reader_settings:flush()
 end
 
 -- Some stock KOReader handlers (notably ReaderGoto and ReaderSearch)
 -- perform an action but return nil. Touch zones must still consume a
 -- configured action: otherwise a lower-priority tap handler opens a second
--- menu on top of the dialog. The "No action" choice still returns false.
+-- menu on top of the dialog.
 function CrossReaderZones:_event(name,arg)
     self.ui:handleEvent(Event:new(name,arg))
     return true
@@ -544,47 +545,76 @@ function CrossReaderZones:_showEnergyHoldPicker()
     UIManager:show(dialog)
 end
 
+-- Explicit grid commands are independent of KOReader's switch for its own
+-- default tap-to-turn handlers. Links, highlights and ReaderX panels still win.
+function CrossReaderZones:_handleTap(ges)
+    if not self.enabled or not self._priority_ok then return false end
+    local pos=ges and ges.pos
+    if not pos or not pos.x or not pos.y then return false end
+    local w,h=Device.screen:getWidth(),Device.screen:getHeight()
+    if self.readerx and self.readerx.active then
+        local g=self.readerx:geometry()
+        if pos.y<g.header or pos.y>=h-g.footer then return false end
+    end
+    local zone=self.zones.zone(pos.x,pos.y,w,h)
+    if not zone then return false end
+    -- No action means an intentionally inert cell, not a native page turn.
+    if self.profile.short[zone]==0 then return true end
+    local result=self.zones.resolve(self.profile,pos.x,pos.y,w,h,"short",false)
+    return result and self:_dispatch(result.action) or false
+end
+
+function CrossReaderZones:ensurePriority()
+    local ui=self.ui
+    local graph=ui.touch_zone_dg
+    local id="crossreader_tap_map"
+    if not self._registered or not ui._zones or not ui._zones[id] then return false end
+    local higher={"inertial_scrolling_tap","tap_link","readerhighlight_tap_select_mode",
+        "readerhighlight_tap","readerx_footer_tap","readerfooter_tap"}
+    -- Dependencies are per live ReaderUI, not changes to global classes.
+    -- The documented registerTouchZones API only expresses lower-priority
+    -- zones; use its own graph to express the corresponding upper boundary.
+    if graph and graph.addNodeDep and graph.serialize then
+        for _,name in ipairs(higher) do
+            if ui._zones[name] then graph:addNodeDep(id,name) end
+        end
+        local ordered={}
+        for _,name in ipairs(graph:serialize()) do
+            if ui._zones[name] then ordered[#ordered+1]=ui._zones[name] end
+        end
+        ui._ordered_touch_zones=ordered
+    end
+    local positions={}
+    for i,zone in ipairs(ui._ordered_touch_zones or {}) do positions[zone.def.id]=i end
+    local ours=positions[id]
+    local ok=ours~=nil
+    for _,name in ipairs(higher) do
+        if positions[name] and (not ours or positions[name]>=ours) then ok=false end
+    end
+    for _,name in ipairs(OVERRIDES) do
+        if positions[name] and (not ours or positions[name]<=ours) then ok=false end
+    end
+    self._priority_ok=ok
+    if not ok then
+        -- Do not erase the user's saved enable flag on incompatible host order.
+        logger.warn("ReaderX tap grid: incompatible gesture priority; using native controls")
+    end
+    return ok
+end
 function CrossReaderZones:onReaderReady()
     if not Device:isTouchDevice() then return end
     self:_registerEnergyHold()
-    if self._registered then return end
-    local ui = self.ui
-    ui:registerTouchZones({{
-        id = "crossreader_tap_map",
-        ges = "tap",
-        screen_zone = { ratio_x = 0, ratio_y = 0, ratio_w = 1, ratio_h = 1 },
-        overrides = OVERRIDES,
-        handler = function(ges)
-            if not self.enabled or G_reader_settings:isTrue("page_turns_disable_tap") then return false end
-            local pos = ges and ges.pos
-            if not pos or not pos.x or not pos.y then return false end
-            local w, h = Device.screen:getWidth(), Device.screen:getHeight()
-            if self.readerx and self.readerx.active then
-                local g=self.readerx:geometry()
-                if pos.y<g.header or pos.y>=h-g.footer then return false end
-            end
-            local result = self.zones.resolve(self.profile, pos.x, pos.y, w, h, "short", false)
-            return result and self:_dispatch(result.action) or false
-        end,
-    }})
-    logger.info("CrossReaderZones registered full-screen touch zone")
-    -- Sensitive UI elements already have higher input priority in upstream KOReader.
-    -- Verify the actual dependency graph; if incompatible, disable interception.
-    local positions = {}
-    for i,zone in ipairs(ui._ordered_touch_zones or {}) do
-        positions[zone.def.id] = i
+    if not self._registered then
+        self.ui:registerTouchZones({{
+            id="crossreader_tap_map",ges="tap",
+            screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=1},
+            overrides=OVERRIDES,
+            handler=function(ges) return self:_handleTap(ges) end,
+        }})
+        self._registered=true
     end
-    local ours = positions.crossreader_tap_map
-    for _,priority_id in ipairs({"tap_link", "readerhighlight_tap", "readerfooter_tap"}) do
-        if positions[priority_id] and (not ours or positions[priority_id] >= ours) then
-            self.enabled = false
-            self:_save()
-            UIManager:show(InfoMessage:new{ text = _("CrossReader zone priority check failed: original controls preserved.") })
-            break
-        end
-    end
-    self._registered = true
-    logger.info("CrossReaderZones touch priority checked; enabled=" .. tostring(self.enabled))
+    self:ensurePriority()
+    logger.info("ReaderX touch grid; enabled="..tostring(self.enabled).."; priority="..tostring(self._priority_ok))
 end
 
 function CrossReaderZones:_actionName(raw_id)
@@ -649,6 +679,7 @@ function CrossReaderZones:_showEditor()
                 return
             end
             self.enabled = not self.enabled
+            self:ensurePriority()
             self:_save()
             self:_showEditor()
         end,

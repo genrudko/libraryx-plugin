@@ -16,3 +16,9 @@ assert(a.top_edge==14 and a.bottom_edge==25 and a.header==a.header_content+14 an
 assert(a.top_gap==0 and a.bottom_gap==8)
 assert(L.offset(0,nil)==0 and L.offset(-1,nil)==nil and L.offset(49,nil)==nil)
 print("ReaderX independent spacing: PASS")
+local t=L.chapterTicks({[1]={1,10,40,100},[2]={10,12,65,99},[3]={65}},100,1001,true)
+assert(#t==5 and t[1].x==100 and t[1].depth==1 and t[2].x==120 and t[2].depth==2 and t[3].x==400 and t[4].x==650 and t[4].depth==2 and t[5].x==990)
+assert(#L.chapterTicks({{1,10,40},{12,65}},100,1001,false)==2)
+assert(#L.chapterTicks({},100,1001,true)==0)
+assert(#L.chapterTicks({{20,21},{22}},100,10,true)==1) -- very narrow: all round to edge
+print("ReaderX real chapter boundaries: PASS")

@@ -28,7 +28,7 @@ function R:init()
     self.enabled=setting("enabled",true)
     self.scale=tonumber(setting("scale",100)) or 100
     self.scale=math.max(80,math.min(130,self.scale))
-    self.chapter_ticks=setting("chapter_ticks",false)
+    self.subchapter_ticks=setting("subchapter_ticks",true)
     self.spacing={}
     for _,k in ipairs{"top_edge","bottom_edge","top_gap","bottom_gap"} do
         self.spacing[k]=Layout.offset(setting(k,nil),nil)
@@ -96,6 +96,15 @@ function R:paintHeader(bb,x,y)
     bb:paintRect(x+corner,y,g.w-2*corner,g.header,BB.COLOR_WHITE)
     widget:paintTo(bb,x+math.floor((g.w-s.w)/2),y+g.top_edge+math.max(0,math.floor((g.header_content-s.h)/2)))
 end
+function R:chapterMarkers(total,width)
+    local c=self.chapter_marker_cache
+    if not c or c.total~=total or c.width~=width or c.subchapters~=self.subchapter_ticks then
+        c={total=total,width=width,subchapters=self.subchapter_ticks,
+            ticks=Layout.chapterTicks(safe(self.ui.toc,"getTocTicks"),total,width,self.subchapter_ticks)}
+        self.chapter_marker_cache=c
+    end
+    return c.ticks
+end
 function R:paintFooter(bb,x,y)
     if not self.active then return end
     local g=self:geometry()
@@ -107,21 +116,15 @@ function R:paintFooter(bb,x,y)
     local ry=top+g.ruler_y
     local line=math.max(1,g.px(.65));local strong=BB.COLOR_BLACK
     bb:paintRect(rx,ry,rw,line,strong)
-    for i=0,32 do
-        local pos=math.min(rw-1,math.floor(rw*i/32))
-        local ht=i%4==0 and g.ruler_tick+g.px(1) or g.ruler_tick
+    -- Real chapter boundaries, not decorative equal intervals. Endpoints
+    -- only for books without a usable TOC.
+    for _,pos in ipairs{0,rw-1} do
+        local ht=g.px(5)
         bb:paintRect(rx+pos,ry-ht,line,ht*2+line,strong)
     end
-    if self.chapter_ticks then
-        -- Only real TOC positions; regular ruler divisions are retained.
-        local ticks=safe(self.ui.toc,"getTocTicksFlattened") or {}
-        for _,p in ipairs(ticks) do
-            p=finite(p)
-            if p then
-                local pos=math.floor((rw-1)*Layout.progress(p/math.max(1,data.total)))
-                bb:paintRect(rx+pos,ry-g.px(6),line,g.px(12),BB.COLOR_BLACK)
-            end
-        end
+    for _,tick in ipairs(self:chapterMarkers(data.total,rw)) do
+        local ht=g.px(tick.depth==1 and 6 or tick.depth==2 and 4 or 2)
+        bb:paintRect(rx+tick.x,ry-ht,line,ht*2+line,strong)
     end
     local marker=math.floor((rw-1)*Layout.progress(data.progress))
     if marker>0 then bb:paintRect(rx,ry-line,marker+1,line*3,BB.COLOR_BLACK) end
@@ -162,7 +165,7 @@ function R:reflow()
     UI:setDirty(self.view.dialog,"partial")
 end
 function R:refresh(full)
-    if not self.active then return end
+    if not self.active or self.suspended or Device.screen_saver_mode then return end
     if full then UI:setDirty(self.view.dialog,"partial");return end
     local top=UI:getTopmostVisibleWidget()
     if top~=self.ui then return end
@@ -277,7 +280,7 @@ function R:scheduleClock()
         end
     end
     UI:unschedule(self.clock_job)
-    if self.active then UI:scheduleIn(61-tonumber(os.date("%S")),self.clock_job) end
+    if self.active and not self.suspended then UI:scheduleIn(61-tonumber(os.date("%S")),self.clock_job) end
 end
 function R:sync()
     if self.enabled and self:supported() then
@@ -317,9 +320,12 @@ end
 function R:onReaderReady()
     self:sync()
     self:setupExtras()
+    UI:nextTick(function()
+        if not self.closed and self.zones and not self.legacy_zones then self.zones:ensurePriority() end
+    end)
 end
 function R:onChangeViewMode()
-    UI:nextTick(function() if not self.closed then self:sync() end end)
+    UI:nextTick(function() if not self.closed then self:sync();if self.zones and not self.legacy_zones then self.zones:ensurePriority() end end end)
 end
 function R:onSetDimensions()
     if self.active then
@@ -327,10 +333,20 @@ function R:onSetDimensions()
         UI:nextTick(function() if self.active and not self.closed then self:reflow() end end)
     end
 end
-function R:onTocReset() self.chapter_data=nil end
-function R:onDocumentRerendered() self.chapter_data=nil end
+function R:onTocReset() self.chapter_data=nil;self.chapter_marker_cache=nil end
+function R:onDocumentRerendered() self.chapter_data=nil;self.chapter_marker_cache=nil end
+function R:onSuspend()
+    self.suspended=true
+    if self.clock_job then UI:unschedule(self.clock_job) end
+end
 function R:onResume()
-    if self.active then self:refresh(false);self:scheduleClock() end
+    self.suspended=false
+    if self.active and not Device.screen_saver_mode then self:refresh(false);self:scheduleClock() end
+end
+function R:onOutOfScreenSaver()
+    UI:nextTick(function()
+        if self.active and not self.closed and not self.suspended then self:refresh(false);self:scheduleClock() end
+    end)
 end
 function R:onCloseDocument()
     if self.styles and not self.legacy_styles then self.styles:onCloseDocument() end
@@ -388,9 +404,9 @@ function R:addToMainMenu(items)
         {text=l("Размер служебного текста","Status text size"),sub_item_table={
             size(80,l("Мелкий","Small")),size(100,l("Обычный","Normal")),size(130,l("Крупный","Large"))}},
         {text=l("Отступы и поля ReaderX","ReaderX spacing"),sub_item_table=self:spacingMenu()},
-        {text=l("Отметки глав на шкале","Chapter markers on ruler"),
-            checked_func=function() return me.chapter_ticks end,
-            callback=function() me.chapter_ticks=not me.chapter_ticks;save("chapter_ticks",me.chapter_ticks);if me.active then me:refresh(true) end end},
+        {text=l("Отметки подглав на шкале","Subchapter markers on ruler"),
+            checked_func=function() return me.subchapter_ticks end,
+            callback=function() me.subchapter_ticks=not me.subchapter_ticks;save("subchapter_ticks",me.subchapter_ticks);me.chapter_marker_cache=nil;if me.active then me:refresh(true) end end},
     }
     if self.styles then menu[#menu+1]={text=l("Оформление текста и профили","Text styles and profiles"),callback=function() me.styles:openEditor() end} end
     if self.ui.font and self.ui.typeset and self.ui.rolling then
@@ -402,8 +418,8 @@ function R:addToMainMenu(items)
         menu[#menu+1]={text=l("Настройка быстрой панели","Edit quick actions"),callback=function() me.zones:_showQuickMenuEditor() end}
     end
     menu[#menu+1]={text=l("О плагине","About"),callback=function()
-        UI:show(require("ui/widget/infomessage"):new{text=l("ReaderX 1.0 beta.2\nКолонтитулы, оформление текста, профили, типографика, зоны касания и быстрая панель.\nPDF и непрерывная прокрутка сохраняют штатные колонтитулы.",
-            "ReaderX 1.0 beta.2\nReading layout, styles, profiles, typography, tap zones and quick actions.\nPDF and continuous scroll retain native header and footer.")})
+        UI:show(require("ui/widget/infomessage"):new{text=l("ReaderX 1.0 beta.3\nКолонтитулы, оформление текста, профили, типографика, зоны касания и быстрая панель.\nPDF и непрерывная прокрутка сохраняют штатные колонтитулы.",
+            "ReaderX 1.0 beta.3\nReading layout, styles, profiles, typography, tap zones and quick actions.\nPDF and continuous scroll retain native header and footer.")})
     end}
     items.readerx={text="ReaderX",sorting_hint="tools",sub_item_table=menu}
 end

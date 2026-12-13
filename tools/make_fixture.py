@@ -9,5 +9,5 @@ paras=[
 "Вдоль берега тянулась узкая тропинка. Между камнями пробивалась зелёная трава, а на воде отражалось светлое небо. Местный житель показал дорогу к старой переправе и рассказал, как менялась река в течение года.",
 "Пока собеседники разговаривали, на противоположном берегу появилась лодка. Вёсла мерно опускались в воду. Алексей отметил на карте удобное место для остановки и подумал, что возвращаться сюда будет приятно даже в холодное время года.",
 ]
-body="".join(f'<section><title><p>Глава {i}. {"Дорога к реке" if i==1 else "Долина"}</p></title>'+''.join(f"<p>{paras[(j+i)%len(paras)]}</p>" for j in range(50))+"</section>" for i in range(1,33))
+body="".join(f'<section><title><p>Глава {i}. {"Дорога к реке" if i==1 else "Долина"}</p></title>'+''.join(f"<p>{paras[(j+i)%len(paras)]}</p>" for j in range(15+(i%7)*13))+"</section>" for i in range(1,33))
 p.write_text('<?xml version="1.0" encoding="UTF-8"?><FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info><genre>prose_contemporary</genre><author><first-name>Алексей</first-name><last-name>Северный</last-name></author><book-title>Дорога через долину</book-title><lang>ru</lang></title-info><document-info><id>readerx-fixture</id><version>1.0</version></document-info></description><body>'+body+'</body></FictionBook>',encoding='utf-8')

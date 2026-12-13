@@ -38,6 +38,25 @@ function M.progress(p)
     if p~=p then p=0 end
     return math.max(0,math.min(1,p))
 end
+-- Positions use the same absolute-page domain as the progress marker and
+-- ruler navigation. Duplicates at one pixel retain the shallowest level.
+function M.chapterTicks(levels,total,width,subchapters)
+    local result,bypos={},{}
+    if type(levels)~="table" or type(total)~="number" or total<2 or width<2 then return result end
+    for depth,pages in pairs(levels) do
+        if type(depth)=="number" and depth>=1 and type(pages)=="table" and (subchapters or depth==1) then
+            for _,p in ipairs(pages) do
+                if type(p)=="number" and p>1 and p<total then
+                    local x=math.floor((width-1)*p/total)
+                    if x>0 and x<width-1 and (not bypos[x] or depth<bypos[x]) then bypos[x]=depth end
+                end
+            end
+        end
+    end
+    for x,depth in pairs(bypos) do result[#result+1]={x=x,depth=depth} end
+    table.sort(result,function(a,b) return a.x<b.x end)
+    return result
+end
 function M.labels(data)
     local function clean(v) return tostring(v or ""):gsub("[\r\n]+"," "):gsub("^%s+",""):gsub("%s+$","") end
     local title,author=clean(data.title),clean(data.author)

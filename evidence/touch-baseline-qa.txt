@@ -1,0 +1,29 @@
+enabled at load false native disable false 
+order 1 inertial_scrolling_tap 
+order 2 tap_link 
+order 3 readerhighlight_tap_select_mode 
+order 4 readerhighlight_tap 
+order 5 tap_top_left_corner 
+order 6 tap_top_right_corner 
+order 7 tap_left_bottom_corner 
+order 8 tap_right_bottom_corner 
+order 9 readerx_footer_tap 
+order 10 readerfooter_tap 
+order 11 crossreader_tap_map 
+order 12 readerconfigmenu_ext_tap 
+order 13 readerconfigmenu_tap 
+order 14 readermenu_ext_tap 
+order 15 readermenu_tap 
+order 16 tap_forward 
+order 17 tap_backward 
+tap zone 1 before 10 after 11 delta 1 top true 
+tap zone 2 before 11 after 12 delta 1 top true 
+tap zone 3 before 12 after 13 delta 1 top true 
+tap zone 4 before 13 after 14 delta 1 top true 
+tap zone 5 before 14 after 15 delta 1 top true 
+tap zone 6 before 15 after 16 delta 1 top true 
+tap zone 7 before 16 after 17 delta 1 top true 
+tap zone 8 before 17 after 18 delta 1 top true 
+tap zone 9 before 18 after 19 delta 1 top true 
+middle panel with native tap enabled true 
+middle panel with native tap disabled false 
