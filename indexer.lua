@@ -91,8 +91,13 @@ function Indexer:indexFile(path, scan_token, scanned_at, known_attrs, signature,
     local ok,rich,err=pcall(Metadata.read,path)
     if not ok then err=tostring(rich);rich=nil end
     local props
-    local complete=rich and rich.title and #rich.authors>0 and rich.language and #rich.genres>0 and rich.description
-    if complete and #rich.series>0 then
+    -- A missing FB2 genre is not an extraction failure. CREngine does not
+    -- infer genres from the body; its uncached keywords in this case contain
+    -- only the textual title-info date, if present. Keep the date attribute
+    -- separately in rich metadata, and preserve cached/explicit corrections.
+    local complete=rich and rich.title and #rich.authors>0 and rich.language and rich.description
+        and (#rich.genres>0 or rich.source=="fb2")
+    if complete and #rich.series>0 and #rich.genres>0 then
         props={title=rich.title,language=rich.language,description=rich.description,
             authors="",keywords="",series=rich.series[1].path,series_index=rich.series[1].number}
     else
@@ -101,9 +106,17 @@ function Indexer:indexFile(path, scan_token, scanned_at, known_attrs, signature,
             (props.title and props.title~="") or (props.authors and props.authors~="")
             or (props.series and props.series~="") or (props.language and props.language~="")
             or (props.keywords and props.keywords~="") or (props.description and props.description~=""))
-        -- Absence of a series is valid for FB2, not incomplete metadata.
-        -- Retain any existing native cached series (and explicit corrections).
-        if not has_real_metadata and not (complete and rich.source=="fb2") then props=self.ui.bookinfo:getDocProps(path) end
+        if not has_real_metadata then
+            if complete and rich.source=="fb2" then
+                -- No native cache; use the parsed FB2 description directly.
+                -- Do not invent a genre. Retain the former native date
+                -- keyword when no actual genre was present.
+                props=props or {}
+                if #rich.genres==0 then props.keywords=rich.date_text end
+            else
+                props=self.ui.bookinfo:getDocProps(path)
+            end
+        end
     end
 
     local read_state = self:readState(path)

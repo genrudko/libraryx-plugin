@@ -1,0 +1,13 @@
+PASS no_genre keywords "" 
+PASS blank_genre keywords "" 
+PASS keyword keywords "" 
+PASS keyword_date keywords "2009" 
+PASS date_attr keywords "" 
+PASS date_text keywords "21 мая 2011" 
+PASS date_both keywords "Весна 2018" 
+PASS source_genre keywords "" 
+PASS unknown_genre keywords "sf_unknown" 
+PASS no_genre_no_series keywords "" 
+PASS custom genre and reset 
+PASS no annotation retains native fallback 
+PASS TOTAL 12 

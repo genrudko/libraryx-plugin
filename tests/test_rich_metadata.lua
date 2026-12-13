@@ -17,7 +17,7 @@ local fb=[=[<?xml version="1.0" encoding="UTF-8"?>
 local r=assert(M.fb2(fb))
 assert(r.title=="A & B A" and r.authors[1].name=="Серов Иван Петрович" and r.authors[2].name=="Solo")
 assert(r.description=="one two three\nfour < five",r.description)
-assert(r.date=="2009-01-02" and r.publication_year=="2021" and r.publisher=="Press" and r.isbn=="978-1" and r.identifier=="id1" and r.version=="2.1")
+assert(r.date=="2009-01-02" and r.date_text=="2009" and r.publication_year=="2021" and r.publisher=="Press" and r.isbn=="978-1" and r.identifier=="id1" and r.version=="2.1")
 assert(#r.series==4 and r.series[2].path=="Saga / Arc" and r.series[2].number==7.5 and r.series[2].parent=="Saga")
 assert(r.series[3].path=="Second > Third")
 local b=Model.bookRecord("/a.fb2",{}, {title="native",authors="native",series="old"}, {}, 1)

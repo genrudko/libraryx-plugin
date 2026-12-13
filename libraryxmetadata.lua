@@ -142,7 +142,7 @@ function M.fb2(bytes)
     local t,p,d=child(n,"title-info"),child(n,"publish-info"),child(n,"document-info")
     if not t then return nil,"missing title-info" end
     local r={source="fb2",authors={},series={},genres={},title=nonempty(value(t,"book-title")),language=nonempty(value(t,"lang")),
-        description=nonempty(value(t,"annotation")),date=nonempty(value(t,"date")),publisher=nonempty(value(p,"publisher")),
+        description=nonempty(value(t,"annotation")),date=nonempty(value(t,"date")),date_text=nonempty(value(t,"date")),publisher=nonempty(value(p,"publisher")),
         publication_year=nonempty(value(p,"year")),isbn=nonempty(value(p,"isbn")),identifier=nonempty(value(d,"id")),version=nonempty(value(d,"version"))}
     local date=child(t,"date");if date then r.date=nonempty(date.attrs.value or "") or r.date end
     for _,a in ipairs(children(t,"author")) do

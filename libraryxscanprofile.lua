@@ -27,7 +27,7 @@ function Profile.new(scanner)
     p.file=io.open(p.path,"w")
     if not p.file then return nil end
     local device=require("device")
-    p.file:write("LibraryX beta.4 diagnostic 1\n",
+    p.file:write("LibraryX beta.5 FB2 performance diagnostic\n",
         "date=",os.date("%Y-%m-%d %H:%M:%S"),"\n",
         "device=",tostring(device.model),"\n",
         "arch=",tostring(jit and jit.arch),"\n",
@@ -87,8 +87,9 @@ function Profile:report(stats,force)
     if not self.file then return end
     stats=stats or {}
     local processed=(stats.indexed or 0)+(stats.unchanged or 0)+(stats.errors or 0)
-    if not force and processed<self.last+10 then return end
-    self.last=processed
+    local now=clock()
+    if not force and (processed<self.last+10 or now-(self.last_report or self.started)<1) then return end
+    self.last=processed;self.last_report=now
     local f=self.file
     f:write(string.format("\n%s elapsed=%.3fs visited=%d indexed=%d unchanged=%d errors=%d fallback=%d\n",
         force and "FINAL" or "CHECKPOINT",clock()-self.started,stats.visited or 0,stats.indexed or 0,stats.unchanged or 0,stats.errors or 0,stats.metadata_fallback or 0))

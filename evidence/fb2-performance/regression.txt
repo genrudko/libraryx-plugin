@@ -1,0 +1,125 @@
+/home/admin/work/libraryx-rich-qa
+PASS M01 actual v4 database migrated, legacy series backfilled and id/progress/favorite retained
+PASS M02 all structured FB2 fields persisted after real metadata-version rescan
+PASS M03 real EPUB 2/Calibre, EPUB 3 multiple series and FB2 ZIP
+OBSERVATION multi.zip native document provider opened no distinct member identity
+PASS M04 ambiguous archive falls back to native; no misassigned rich metadata
+PASS M05 unchanged scan does not re-extract
+PASS M06 series queries, count, sort, nested and author-specific UI, goto all series
+PASS M07 nickname/ISBN search and year filter use structured data
+PASS M08 actual properties screen with rich fields
+PASS M09 nickname setting invalidates fingerprints and reindexes
+PASS M10 real KOReader corrections honored, raw series retained, reset restored original
+PASS M11 aliases option and incremental invalidation
+PASS M12 same original file opens in native reader without altered identity
+PASS TOTAL 12
+/home/admin/work/libraryx-rich-qa-pw5
+PASS M01 actual v4 database migrated, legacy series backfilled and id/progress/favorite retained
+PASS M02 all structured FB2 fields persisted after real metadata-version rescan
+PASS M03 real EPUB 2/Calibre, EPUB 3 multiple series and FB2 ZIP
+OBSERVATION multi.zip native document provider opened no distinct member identity
+PASS M04 ambiguous archive falls back to native; no misassigned rich metadata
+PASS M05 unchanged scan does not re-extract
+PASS M06 series queries, count, sort, nested and author-specific UI, goto all series
+PASS M07 nickname/ISBN search and year filter use structured data
+PASS M08 actual properties screen with rich fields
+PASS M09 nickname setting invalidates fingerprints and reindexes
+PASS M10 real KOReader corrections honored, raw series retained, reset restored original
+PASS M11 aliases option and incremental invalidation
+PASS M12 same original file opens in native reader without altered identity
+PASS TOTAL 12
+/home/admin/work/libraryx-rich-regression-600x800
+PASS V01 root tile
+PASS V02,N03 author tiles and mixed list
+PASS V04 global mode propagation
+PASS N04,N05 series and direct titles
+PASS N02 author and title letter levels
+PASS V03,N06 nested folders and books
+PASS V05,F01 filter values and root counts
+PASS N07,F07 global filters in books, titles, random reroll
+PASS N01,F06 direct and grouped filters
+PASS N10 root search inherited
+PASS N09,F02,V08 goto folder and genre tristate
+PASS R04 renamed category and multi-membership
+PASS N08 recent catalog
+PASS S01 subfolder rescan isolated
+PASS N12,P01 logical blocks, global search 12005 rows and saved position
+PASS TOTAL 15
+PASS N11 actual second process restored route, mode, search, block, page
+PASS TOTAL 1
+PASS V06 real hit targets for first/last page and back/root
+PASS N10 ancestor search scope
+PASS N13,N14 independent sort contexts and folder sort menu
+PASS S07 folder bookmark addition/removal and immediate refresh
+PASS F03,F04,F05 scan timestamp, novelty, format, actual CREngine year filter
+PASS S06 real alias file applied and reversed by full rescan
+PASS S04,S05 real EPUB and TXT scan option; older duplicate hidden, not deleted
+PASS R03 native confirmation deletes only disposable file and index entry
+PASS N09 direct goto author and series
+PASS R01 tap-to-read plus alternate information action
+PASS R02,R05,V07 reader close persisted time and progress, returned to same view
+PASS R06 missing file cannot open or preview
+PASS S02 non-destructive clear and rebuild preserving collection membership
+PASS TOTAL 13
+PASS indexed 12 real FB2 and rendered root
+PASS five actual cover images and book metadata
+PASS Cyrillic search, repeated sort, reverse and paging
+PASS all three modes, contextual actions, persistent favorites
+PASS opened real book in CREngine from details
+PASS reader closed and original list preserved
+PASS global filter selection changes root and all-books counts, clear restores
+PASS author-specific series grouping
+PASS custom settings tree, density persisted
+METRIC large catalog CPU seconds 0.494, Lua heap KiB 26764
+PASS 12,017 database entries, no 10,000 cap, final page and high-ID search
+METRIC heap after closing large list KiB 19060
+PASS actual ZIP staged install with nested SVG assets
+PASS TOTAL 11
+/home/admin/work/libraryx-rich-regression-1236x1648
+PASS V01 root tile
+PASS V02,N03 author tiles and mixed list
+PASS V04 global mode propagation
+PASS N04,N05 series and direct titles
+PASS N02 author and title letter levels
+PASS V03,N06 nested folders and books
+PASS V05,F01 filter values and root counts
+PASS N07,F07 global filters in books, titles, random reroll
+PASS N01,F06 direct and grouped filters
+PASS N10 root search inherited
+PASS N09,F02,V08 goto folder and genre tristate
+PASS R04 renamed category and multi-membership
+PASS N08 recent catalog
+PASS S01 subfolder rescan isolated
+PASS N12,P01 logical blocks, global search 12005 rows and saved position
+PASS TOTAL 15
+PASS N11 actual second process restored route, mode, search, block, page
+PASS TOTAL 1
+PASS V06 real hit targets for first/last page and back/root
+PASS N10 ancestor search scope
+PASS N13,N14 independent sort contexts and folder sort menu
+PASS S07 folder bookmark addition/removal and immediate refresh
+PASS F03,F04,F05 scan timestamp, novelty, format, actual CREngine year filter
+PASS S06 real alias file applied and reversed by full rescan
+PASS S04,S05 real EPUB and TXT scan option; older duplicate hidden, not deleted
+PASS R03 native confirmation deletes only disposable file and index entry
+PASS N09 direct goto author and series
+PASS R01 tap-to-read plus alternate information action
+PASS R02,R05,V07 reader close persisted time and progress, returned to same view
+PASS R06 missing file cannot open or preview
+PASS S02 non-destructive clear and rebuild preserving collection membership
+PASS TOTAL 13
+PASS indexed 12 real FB2 and rendered root
+PASS five actual cover images and book metadata
+PASS Cyrillic search, repeated sort, reverse and paging
+PASS all three modes, contextual actions, persistent favorites
+PASS opened real book in CREngine from details
+PASS reader closed and original list preserved
+PASS global filter selection changes root and all-books counts, clear restores
+PASS author-specific series grouping
+PASS custom settings tree, density persisted
+METRIC large catalog CPU seconds 0.586, Lua heap KiB 26265
+PASS 12,017 database entries, no 10,000 cap, final page and high-ID search
+METRIC heap after closing large list KiB 19245
+PASS actual ZIP staged install with nested SVG assets
+PASS TOTAL 11
+PASS
