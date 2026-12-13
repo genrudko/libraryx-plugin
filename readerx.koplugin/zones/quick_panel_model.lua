@@ -5,7 +5,7 @@ M.actions={
  "previous_page","next_page","table_of_contents","bookmarks","library",
  "reading_settings","book_status","visual_styles","main_menu","history_back","history_forward",
  "bookmark_toggle","bookmark_previous","bookmark_next","text_search","go_to_page",
- "night_mode","energy_sync_progress","sync_settings","backup_settings",
+ "night_mode","energy_sync_progress","energy_sync_pull","sync_settings","backup_settings",
  "first_page","last_page","skim","book_map","book_info","book_description","dictionary",
  "frontlight","light_toggle","wifi_toggle","full_refresh","font_bigger","font_smaller",
  "orientation","edit_panel","readerx_settings","deluxe_push","deluxe_pull","deluxe_auto",

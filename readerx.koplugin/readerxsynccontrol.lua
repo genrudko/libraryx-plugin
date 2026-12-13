@@ -53,7 +53,7 @@ function Control:periodic()
     if self:online() then
         return self:push(function(ok)
             if ok then self.previous=p end
-        end)
+        end,nil,true)
     end
     -- Do not interfere with a radio already enabled by the reader or
     -- with a native connection attempt. Only wake an initially off radio.
@@ -72,7 +72,7 @@ function Control:canQuietWifi()
         and type(self.network.restoreWifiAsync)=="function"
         and type(self.network.scheduleConnectivityCheck)=="function"
 end
-function Control:push(done)
+function Control:push(done,direction,quiet)
     local b=self:bridge()
     if not b or b:isBusy() then return false end
     local timeout
@@ -87,7 +87,8 @@ function Control:push(done)
     timeout=function() b:cancelPush("timeout");finish(false,0,0,"timeout") end
     self.push_timeout=timeout
     self.ui:scheduleIn(150,timeout)
-    if not b:push(finish) then
+    local send=direction=="pull" and b.pull or b.push
+    if not send or not send(b,finish,quiet) then
         self.ui:unschedule(timeout)
         if self.push_timeout==timeout then self.push_timeout=nil end
         return false
@@ -109,11 +110,11 @@ function Control:finishEnergy(session,ok,success,total,reason)
     self.energy=nil
     if session.wait then self.ui:unschedule(session.wait) end
     self:restoreHook(session)
-    if ok then self.previous=session.progress end
-    if session.mode then
-        if not ok and reason=="network" then
-            self.connection_error_seq=self:bridge() and self:bridge().seq
-        end
+    if ok and session.direction~="pull" then self.previous=session.progress end
+    if session.quiet and not ok and reason=="network" then
+        self.connection_error_seq=self:bridge() and self:bridge().seq
+    end
+    if session.periodic then
         -- Only turn off a radio opened by this periodic session. On
         -- failure/cancellation restore it even in leave-on mode.
         if session.started_radio and (session.mode=="temporary" or not ok) then
@@ -130,19 +131,23 @@ function Control:finishEnergy(session,ok,success,total,reason)
             if self.reader.statusRefresh then self.reader:statusRefresh() end
         end)
     end
-    if not self.reader.closed and not self.reader.suspended then
-        self.notify(ok,success,total,reason)
-    end
+    if not session.quiet and not self.reader.closed and not self.reader.suspended and (session.direction~="pull" or reason) then
+        self.notify(ok,success,total,reason,session.direction)
+    elseif self.reader.statusRefresh then self.reader:statusRefresh() end
 end
-function Control:energyPush(mode)
+function Control:energyPush(mode,direction)
     if not self:canEnergy() then return false end
     local b=self:bridge()
-    if mode and (not self:canQuietWifi() or self.network:isWifiOn()) then return false end
-    local session={started_radio=not self.network:isWifiOn(),mode=mode}
-    if mode and self.captureWifiPreference then session.preference=self.captureWifiPreference() end
+    direction=direction=="pull" and "pull" or "push"
+    local periodic=mode=="temporary" or mode=="leave_on"
+    local quiet=periodic or mode=="manual_quiet"
+    if quiet and not self:canQuietWifi() then return false end
+    if periodic and self.network:isWifiOn() then return false end
+    local session={started_radio=not self.network:isWifiOn(),mode=mode,periodic=periodic,quiet=quiet,direction=direction}
+    if periodic and self.captureWifiPreference then session.preference=self.captureWifiPreference() end
     self.connection_error_seq=nil
     self.energy=session
-    if mode and self.reader.statusRefresh then self.reader:statusRefresh() end
+    if quiet and self.reader.statusRefresh then self.reader:statusRefresh() end
     local function finish(ok,success,total,reason)
         self:finishEnergy(session,ok,success,total,reason)
     end
@@ -150,19 +155,19 @@ function Control:energyPush(mode)
         if self.energy~=session then return end
         if session.wait then self.ui:unschedule(session.wait);session.wait=nil end
         if not self:ready() or not self:online() then finish(false,0,0,"network");return end
-        if mode and (self.reader.suspended or self.reader.closed or not b.owner:canAutoSync()
+        if periodic and (self.reader.suspended or self.reader.closed or not b.owner:canAutoSync()
             or self.reader.sync_interval==0 or self.reader.sync_wifi_mode~=mode) then
             finish(false,0,0,"cancelled");return
         end
         session.progress=self:position()
-        if mode and session.progress and (session.progress==self.previous or b:allSent(session.progress)) then
+        if periodic and session.progress and (session.progress==self.previous or b:allSent(session.progress)) then
             -- A position may change back while the radio associates.
             -- Restore the temporary radio without another request.
             session.mode="temporary"
             finish(true,0,0);return
         end
         if not session.progress then finish(false,0,0,"position");return end
-        if not self:push(finish) then finish(false,0,0,"busy") end
+        if not self:push(finish,direction,quiet) then finish(false,0,0,"busy") end
     end
     if self:online() then connected();return true end
     -- A temporary push-only connection must not automatically pull an
@@ -181,7 +186,7 @@ function Control:energyPush(mode)
     end
     session.wait=function() finish(false,0,0,"network") end
     self.ui:scheduleIn(60,session.wait)
-    if mode then
+    if quiet then
         -- The Kindle backend's restoreWifiAsync is a direct native radio
         -- enable; scheduleConnectivityCheck with no widget emits no
         -- scanning/retry/error modal. Native network events still fire.
@@ -199,7 +204,7 @@ function Control:energyPush(mode)
     return true
 end
 function Control:status()
-    if self.energy and self.energy.mode then return "busy" end
+    if self.energy and self.energy.quiet then return "busy" end
     local b=self:bridge()
     if b and self.connection_error_seq~=nil and self.connection_error_seq==b.seq then return "error" end
 end

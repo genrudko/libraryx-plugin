@@ -1,0 +1,24 @@
+600x800
+PASS quiet manual push works with automatic sync off and interval zero
+PASS quiet manual pull preserves prompt strategy without popup
+PASS explicit review opens native pull card
+PASS quiet pull applies through native silent strategy
+PASS failed quiet pull returns error indicator, no modal
+PASS empty remote result no navigation or popup
+PASS ordinary pull shows native result card and turns Wi-Fi off
+PASS ordinary manual push retains prior notification
+PASS already online quiet button still turns Wi-Fi off after success
+PASS manual mode and periodic Wi-Fi policy independent
+PASS TOTAL 10
+1236x1648
+PASS quiet manual push works with automatic sync off and interval zero
+PASS quiet manual pull preserves prompt strategy without popup
+PASS explicit review opens native pull card
+PASS quiet pull applies through native silent strategy
+PASS failed quiet pull returns error indicator, no modal
+PASS empty remote result no navigation or popup
+PASS ordinary pull shows native result card and turns Wi-Fi off
+PASS ordinary manual push retains prior notification
+PASS already online quiet button still turns Wi-Fi off after success
+PASS manual mode and periodic Wi-Fi policy independent
+PASS TOTAL 10

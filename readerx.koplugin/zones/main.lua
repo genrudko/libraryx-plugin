@@ -62,7 +62,8 @@ local QUICK_LABELS={
     bookmark_next={'Bookmark →','Закладка →'},
     text_search={'Search','Поиск'},
     go_to_page={'Go to page','Перейти'},
-    energy_sync_progress={'Wi-Fi → Sync → Off','Wi-Fi → Синхр. → Выкл.'},
+    energy_sync_progress={'Wi-Fi → Push → Off','Wi-Fi → Отправить → Выкл.'},
+    energy_sync_pull={'Wi-Fi → Pull → Off','Wi-Fi → Получить → Выкл.'},
     sync_settings={'Sync','Синхронизация'},
     backup_settings={'Backups','Резервные копии'},
 }
@@ -214,6 +215,7 @@ function CrossReaderZones:_quickAvailable(action)
     if action=="wifi_toggle" then return Device:hasWifiToggle() end
     if action=="font_bigger" or action=="font_smaller" then return self.ui.rolling~=nil and self.ui.font~=nil end
     if action=="visual_styles" then return self.readerx and self.readerx.styles~=nil end
+    if action=="energy_sync_pull" then return self.readerx and self.readerx.sync_bridge and self.readerx:canEnergySync() or false end
     if action=="energy_sync_progress" and self.readerx and self.readerx.sync_bridge then return self.readerx:canEnergySync() end
     if action=="sync_settings" or action=="backup_settings" or action=="energy_sync_progress" then
         local sync=self.ui.crossreadersync
@@ -399,6 +401,9 @@ function CrossReaderZones:_dispatch(action,pos)
                 'Синхронизация и резервные копии CrossReader недоступны.')})
         end
         return true
+    end
+    if action == "energy_sync_pull" then
+        return self.readerx and self.readerx:energySync("pull") or false
     end
     if action == "energy_sync_progress" then
         if self.readerx and self.readerx.sync_bridge then return self.readerx:energySync() end

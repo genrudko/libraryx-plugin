@@ -98,7 +98,7 @@ function C:quickCategories(z)
   {key="nav",label=self:t("Навигация по книге","Reading navigation"),actions={"previous_page","next_page","previous_chapter","next_chapter","first_page","last_page","go_to_page","skim","history_back","history_forward","table_of_contents","book_map"}},
   {key="book",label=self:t("Библиотека и закладки","Library and bookmarks"),actions={"library","recent_books","bookmarks","bookmark_toggle","bookmark_previous","bookmark_next","book_status","book_info","book_description","text_search","dictionary"}},
   {key="screen",label=self:t("Экран и оформление","Screen and appearance"),actions={"rotate_left","rotate_right","rotate_180","orientation","night_mode","frontlight","light_toggle","full_refresh","font_bigger","font_smaller","visual_styles"}},
-  {key="sync",label=self:t("Синхронизация и сеть","Sync and network"),actions={"deluxe_push","deluxe_pull","deluxe_auto","energy_sync_progress","wifi_toggle","sync_settings","backup_settings"}},
+  {key="sync",label=self:t("Синхронизация и сеть","Sync and network"),actions={"deluxe_push","deluxe_pull","deluxe_auto","energy_sync_progress","energy_sync_pull","wifi_toggle","sync_settings","backup_settings"}},
   {key="menu",label=self:t("Меню и настройки","Menus and settings"),actions={"main_menu","reading_settings","readerx_settings","edit_panel"}},
  }
  local seen={}
@@ -208,7 +208,7 @@ function C:page(frame,v)
   nav("quick",t("Быстрая панель","Quick panel"),"quick",nil,t("Кнопки, ряды, внешний вид","Buttons, rows and appearance"),z~=nil,nil,"settings_quick")
   nav("sync",t("Синхронизация","Synchronization"),"sync",nil,t("Автоматический обмен, Wi-Fi, серверы","Auto-sync, Wi-Fi, servers"),nil,nil,"settings_sync")
   nav("profiles",t("Профили и обслуживание","Profiles and maintenance"),"profiles",nil,t("Сохранение, архивы, сброс","Save, archives, reset"),self:integratedStyles(),nil,"settings_profiles")
-  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.11",nil,nil,"book_info")
+  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.12",nil,nil,"book_info")
  elseif route=="layout" then
   title=t("Интерфейс чтения","Reading interface")
   toggle("enabled",t("Колонтитулы ReaderX","ReaderX reading layout"),r.enabled,function(x) r.enabled=x;save("enabled",x);r:sync() end,t("В постраничном режиме FB2/EPUB и других поддерживаемых книг","In paginated supported books"))
@@ -450,7 +450,15 @@ function C:page(frame,v)
   section(t("РУЧНОЕ УПРАВЛЕНИЕ","MANUAL SYNC"))
   action("push",t("Отправить позицию","Push progress"),function() r.ui:handleEvent(Event:new("DeluxeSyncPushProgress")) end,nil,Sync.available(r.ui,"deluxe_push"))
   action("pull",t("Получить позицию","Pull progress"),function() r.ui:handleEvent(Event:new("DeluxeSyncPullProgress")) end,nil,Sync.available(r.ui,"deluxe_pull"))
+  local energy_modes={{key="normal",label=t("Обычный (с уведомлениями)","Normal (with notifications)")}}
+  if quiet then energy_modes[#energy_modes+1]={key="quiet",label=t("Тихий (только индикатор)","Silent (indicator only)")} end
+  choice("energy_mode",t("Режим энергосберегающей кнопки","Energy sync button mode"),r.energy_sync_mode,energy_modes,function(x) r:setEnergySyncMode(x) end)
   action("energy",t("Wi-Fi → отправить → выключить","Wi-Fi → push → off"),function() r:energySync() end,nil,r:canEnergySync())
+  action("energy_pull",t("Wi-Fi → получить → выключить","Wi-Fi → pull → off"),function() r:energySync("pull") end,nil,r:canEnergySync())
+  if r.sync_bridge and r.sync_bridge.deferred_pull then
+   action("pending_pull",t("Подтвердить полученную позицию","Review received position"),function() r.sync_bridge:showDeferredPull();v:refresh() end,
+    t("Получена в тихом режиме; требуется выбор.","Received silently; decision required."))
+  end
   nav("deluxe",t("Настройки Deluxe-Sync","Deluxe-Sync settings"),"deluxe",nil,t("Серверы, конфликты, очередь","Servers, conflicts and queue"),p~=nil)
   nav("sync_status",t("Состояние синхронизации","Sync status"),"sync_status")
  elseif route=="deluxe" then
@@ -587,7 +595,7 @@ function C:page(frame,v)
   else note("invalid",t("Архив повреждён или недоступен","Archive missing or invalid")) end
  elseif route=="about" then
   title=t("О ReaderX","About ReaderX")
-  note("version","ReaderX 1.0.0-beta.11",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("version","ReaderX 1.0.0-beta.12",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
   note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
   note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
  else

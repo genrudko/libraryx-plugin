@@ -73,6 +73,77 @@ function Bridge:finish(t,ok,status,body)
     end
     self:changed()
 end
+-- Scope quiet behavior to the native callbacks of this operation, never
+-- to the entire asynchronous wait. Keep native queue and conflict policies.
+function Bridge:runOperationCallback(op,callback,...)
+    local owner=self.owner
+    local has_ui,ui=pcall(require,"ui/uimanager")
+    local raw_notice=rawget(owner,"scheduleClientNoticesRefresh")
+    local raw_queue=rawget(owner,"queueForServer")
+    local notice,queue=owner.scheduleClientNoticesRefresh,owner.queueForServer
+    if op.quiet and type(notice)=="function" then
+        owner.scheduleClientNoticesRefresh=function() end
+    end
+    if op.quiet and type(queue)=="function" and has_ui then
+        owner.queueForServer=function(o,...)
+            local show,raw=ui.show,rawget(ui,"show")
+            -- Native queueForServer's only popup is auto-disable warning.
+            ui.show=function(manager,widget,...)
+                if widget and widget.text then
+                    local has_log,log=pcall(require,"logger")
+                    if has_log then log.warn("ReaderX quiet sync:",widget.text) end
+                    return
+                end
+                return show(manager,widget,...)
+            end
+            local good,result=pcall(queue,o,...)
+            ui.show=raw
+            if not good then error(result,0) end
+            return result
+        end
+    end
+    local raw_next
+    if op.kind=="pull" and has_ui then
+        raw_next=rawget(ui,"nextTick")
+        local nextTick=ui.nextTick
+        ui.nextTick=function(manager,fn,...)
+            -- Native pullAll defers its result processing by one UI tick.
+            -- Suppress just its result display on quiet pulls, retaining
+            -- the native resolver and never modifying user preferences.
+            return nextTick(manager,function(...)
+                local raw_show=rawget(owner,"showPullResults")
+                local raw_auto=rawget(owner,"handleAutomaticPull")
+                if op.cancelled or self.closed then
+                    owner.showPullResults=function() end
+                    owner.handleAutomaticPull=function() end
+                elseif op.quiet then
+                    owner.showPullResults=function(_,results)
+                        self.deferred_pull=results
+                        self:changed()
+                    end
+                end
+                local good,result=pcall(fn,...)
+                owner.showPullResults=raw_show
+                owner.handleAutomaticPull=raw_auto
+                if not good then error(result,0) end
+                return result
+            end,...)
+        end
+    end
+    local good,result=pcall(callback,...)
+    if op.kind=="pull" and has_ui then ui.nextTick=raw_next end
+    if op.quiet and type(notice)=="function" then owner.scheduleClientNoticesRefresh=raw_notice end
+    if op.quiet and type(queue)=="function" and has_ui then owner.queueForServer=raw_queue end
+    return good,result
+end
+function Bridge:showDeferredPull()
+    if self.closed or not self.deferred_pull then return false end
+    local results=self.deferred_pull
+    self.deferred_pull=nil
+    self.owner:showPullResults(results)
+    self:changed()
+    return true
+end
 function Bridge:wrapClient(client,server)
     if type(client)~="table" then return client end
     local me=self
@@ -88,17 +159,23 @@ function Bridge:wrapClient(client,server)
                 local progress=push and type(value)=="table" and value.progress or nil
                 local good,token=pcall(me.start,me,server,doc,push and "push" or "pull",progress)
                 if not good or not token then return original(c,username,userkey,value,callback,...) end
-                local op=push and me.capture or nil
+                local op=me.capture
+                if op and op.kind~=(push and "push" or "pull") then op=nil end
                 if op and op.expected[server.id] then op.pending=op.pending+1
                 else op=nil end
                 return original(c,username,userkey,value,function(ok,status,body,...)
                     pcall(me.finish,me,token,ok,status,body)
-                    if not op or op.finished then return callback(ok,status,body,...) end
+                    if not op then return callback(ok,status,body,...) end
+                    if op.finished then
+                        local good,result=me:runOperationCallback(op,callback,ok,status,body,...)
+                        if not good then error(result,0) end
+                        return result
+                    end
                     -- The native callback may start a metadata-free retry.
                     -- Attribute that retry to the same operation before testing completion.
                     local prior=me.capture
                     me.capture=op
-                    local good,result=pcall(callback,ok,status,body,...)
+                    local good,result=me:runOperationCallback(op,callback,ok,status,body,...)
                     me.capture=prior
                     op.results[server.id]=good and ok and (status==200 or status==202) and true or false
                     -- Synchronous nested fallback may already have succeeded.
@@ -130,15 +207,21 @@ end
 function Bridge:completePush(op,reason)
     if op.finished or (not reason and (not op.launched or op.pending>0)) then return end
     op.finished=true
+    op.cancelled=reason~=nil
+    if op.cancelled and op.kind=="pull" and op.pull_status and self.owner.pull_status==op.pull_status then
+        local good,ui=pcall(require,"ui/uimanager")
+        if good then ui:close(op.pull_status) end
+        self.owner.pull_status=nil
+    end
     if self.operation==op then self.operation=nil end
     local ok,total=0,0
     for id in pairs(op.expected) do total=total+1;if op.results[id] then ok=ok+1 end end
     pcall(op.done,not reason and total>0 and ok==total,ok,total,reason)
 end
-function Bridge:push(done)
+function Bridge:push(done,quiet)
     if self.closed or self:isBusy() or call(self.owner,"canManualSync")~=true
         or type(self.owner.pushAll)~="function" then return false end
-    local op={expected={},results={},successes={},pending=0,done=done}
+    local op={expected={},results={},successes={},pending=0,done=done,kind="push",quiet=quiet}
     for _,server in ipairs(call(self.owner.store,"getEnabledServers") or {}) do op.expected[server.id]=true end
     if next(op.expected)==nil then return false end
     self.operation=op
@@ -147,6 +230,20 @@ function Bridge:push(done)
     self.capture=nil
     op.launched=true
     self:completePush(op,not good and "push_error" or nil)
+    return true
+end
+function Bridge:pull(done,quiet)
+    if self.closed or self:isBusy() or self.owner.auto_pull_in_flight
+        or call(self.owner,"canManualSync")~=true or type(self.owner.pullAll)~="function" then return false end
+    local op={expected={},results={},successes={},pending=0,done=done,kind="pull",quiet=quiet}
+    for _,server in ipairs(call(self.owner.store,"getEnabledServers") or {}) do op.expected[server.id]=true end
+    if next(op.expected)==nil then return false end
+    self.deferred_pull=nil
+    self.operation=op;self.capture=op
+    local good=pcall(self.owner.pullAll,self.owner,not quiet)
+    if not quiet then op.pull_status=self.owner.pull_status end
+    self.capture=nil;op.launched=true
+    self:completePush(op,not good and "pull_error" or nil)
     return true
 end
 function Bridge:cancelPush(reason)

@@ -1,0 +1,32 @@
+600x800 portrait
+PASS original brightness/warmth controls and three visible preset buttons
+PASS long press saves current native levels
+PASS tap restores both native levels
+PASS off preset idempotent and restores nonzero light
+PASS numeric editor and persistence after panel reopen
+PASS unload restores original native panel
+PASS TOTAL 6
+1236x1648 portrait
+PASS original brightness/warmth controls and three visible preset buttons
+PASS long press saves current native levels
+PASS tap restores both native levels
+PASS off preset idempotent and restores nonzero light
+PASS numeric editor and persistence after panel reopen
+PASS unload restores original native panel
+PASS TOTAL 6
+600x800 landscape
+PASS original brightness/warmth controls and three visible preset buttons
+PASS long press saves current native levels
+PASS tap restores both native levels
+PASS off preset idempotent and restores nonzero light
+PASS numeric editor and persistence after panel reopen
+PASS unload restores original native panel
+PASS TOTAL 6
+1236x1648 landscape
+PASS original brightness/warmth controls and three visible preset buttons
+PASS long press saves current native levels
+PASS tap restores both native levels
+PASS off preset idempotent and restores nonzero light
+PASS numeric editor and persistence after panel reopen
+PASS unload restores original native panel
+PASS TOTAL 6

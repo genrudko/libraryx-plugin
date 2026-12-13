@@ -33,6 +33,7 @@ function R:init()
     self.show_sync=setting("show_sync",true)
     local interval=tonumber(setting("sync_interval",0)) or 0
     self.sync_interval=interval==interval and math.max(0,math.min(120,math.floor(interval))) or 0
+    self.energy_sync_mode=setting("energy_sync_mode","normal")=="quiet" and "quiet" or "normal"
     self.sync_wifi_mode=setting("sync_wifi_mode","online")
     if self.sync_wifi_mode~="temporary" and self.sync_wifi_mode~="leave_on" then self.sync_wifi_mode="online" end
     self.sync_control=SyncControl.new{reader=self,device=Device,network=Network,ui=UI,
@@ -46,9 +47,10 @@ function R:init()
             if pref.saved==nil then G_reader_settings:delSetting("wifi_was_on")
             else G_reader_settings:saveSetting("wifi_was_on",pref.saved) end
         end,
-        notify=function(ok,success,total,reason)
+        notify=function(ok,success,total,reason,direction)
             local msg
-            if ok then msg=l("Позиция отправлена. Wi-Fi выключается.","Position sent. Turning Wi-Fi off.")
+            if direction=="pull" then msg=l("Не удалось получить позицию.","Could not receive progress.")
+            elseif ok then msg=l("Позиция отправлена. Wi-Fi выключается.","Position sent. Turning Wi-Fi off.")
             elseif reason=="network" then msg=l("Не удалось подключиться к сети. Позиция не отправлена.","Connection failed. Position not sent.")
             else msg=l("Отправка не подтверждена: ","Push not confirmed: ")..tostring(success).."/"..tostring(total) end
             UI:show(require("ui/widget/infomessage"):new{text=msg,timeout=4})
@@ -182,16 +184,21 @@ function R:detachSync()
     if self.sync_bridge then self.sync_bridge:close();self.sync_bridge=nil end
 end
 function R:canEnergySync()
-    return self.sync_control and self.sync_control:canEnergy()
+    return self.sync_control and self.sync_control:canEnergy() and (self.energy_sync_mode~="quiet" or self.sync_control:canQuietWifi())
 end
-function R:energySync()
-    return self.sync_control and self.sync_control:energyPush()
+function R:energySync(direction)
+    if not self:canEnergySync() then return false end
+    return self.sync_control:energyPush(self.energy_sync_mode=="quiet" and "manual_quiet" or nil,direction)
 end
 function R:setSyncInterval(minutes)
     self.sync_interval=math.max(0,math.min(120,math.floor(tonumber(minutes) or 0)))
     save("sync_interval",self.sync_interval)
     self.sync_control:baseline()
     self.sync_control:arm()
+end
+function R:setEnergySyncMode(mode)
+    self.energy_sync_mode=mode=="quiet" and "quiet" or "normal"
+    save("energy_sync_mode",self.energy_sync_mode)
 end
 function R:setSyncWifiMode(mode)
     if mode~="temporary" and mode~="leave_on" then mode="online" end
@@ -425,6 +432,7 @@ function R:onReaderReady()
     self:attachSync()
     self:sync()
     self:setupExtras()
+    if Device:hasFrontlight() and not self.light_presets then self.light_presets=require("readerxlightpresets").attach() end
     UI:nextTick(function()
         if not self.closed then
             self:attachSync()
@@ -467,13 +475,14 @@ function R:onOutOfScreenSaver()
     end)
 end
 function R:onCloseDocument()
+    if self.light_presets then self.light_presets:close();self.light_presets=nil end
     if self.settings_controller then self.settings_controller:forceClose() end
     if self.zones and self.zones.close then self.zones:close() end
     self:detachSync()
     if self.styles and not self.legacy_styles then self.styles:onCloseDocument() end
     self:deactivate(false)
 end
-function R:onCloseWidget() self.closed=true;if self.settings_controller then self.settings_controller:forceClose() end;if self.zones and self.zones.close then self.zones:close() end;self:detachSync();self:deactivate(false);self:freeText() end
+function R:onCloseWidget() self.closed=true;if self.light_presets then self.light_presets:close();self.light_presets=nil end;if self.settings_controller then self.settings_controller:forceClose() end;if self.zones and self.zones.close then self.zones:close() end;self:detachSync();self:deactivate(false);self:freeText() end
 function R:setSpacing(key,value)
     self.spacing[key]=Layout.offset(value,nil)
     if self.spacing[key]==nil then
