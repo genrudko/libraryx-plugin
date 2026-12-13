@@ -1,0 +1,4 @@
+600x800
+PASS all custom row shapes, action order, sizes and placement survive a fresh reader process
+1236x1648
+PASS all custom row shapes, action order, sizes and placement survive a fresh reader process

@@ -1,0 +1,20 @@
+600x800
+PASS real tap opens anchored compact five-icon panel 
+PASS outside dismissal does not turn page 
+PASS configured two rows of five with icons 
+PASS actual icon tap closes and turns page exactly once 
+PASS edge anchored panel remains on screen 
+PASS default recent-books action opens native history 
+PASS empty configuration uses library fallback 
+PASS fixed ten-slot settings persisted 
+PASS TOTAL 8
+1236x1648
+PASS real tap opens anchored compact five-icon panel 
+PASS outside dismissal does not turn page 
+PASS configured two rows of five with icons 
+PASS actual icon tap closes and turns page exactly once 
+PASS edge anchored panel remains on screen 
+PASS default recent-books action opens native history 
+PASS empty configuration uses library fallback 
+PASS fixed ten-slot settings persisted 
+PASS TOTAL 8

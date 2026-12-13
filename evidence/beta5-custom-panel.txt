@@ -1,0 +1,26 @@
+600x800
+PASS real variable 6/3/4 rows; center anchor; size and icon scale
+PASS retained empty position does not act or close
+PASS visual editor assigns empty position via real tap
+PASS reorder across slots preserves both commands
+PASS row editor adds position
+PASS editor adds independent row
+PASS right-aligned rows and bottom placement
+PASS font increase icon performs real native action
+PASS font decrease icon restores previous value
+PASS optional settings icon opens editor
+PASS custom shape/options persisted
+PASS TOTAL 11
+1236x1648
+PASS real variable 6/3/4 rows; center anchor; size and icon scale
+PASS retained empty position does not act or close
+PASS visual editor assigns empty position via real tap
+PASS reorder across slots preserves both commands
+PASS row editor adds position
+PASS editor adds independent row
+PASS right-aligned rows and bottom placement
+PASS font increase icon performs real native action
+PASS font decrease icon restores previous value
+PASS optional settings icon opens editor
+PASS custom shape/options persisted
+PASS TOTAL 11

@@ -76,6 +76,26 @@ QUICK_LABELS.rotate_left={'Rotate left','Повернуть влево'}
 QUICK_LABELS.rotate_right={'Rotate right','Повернуть вправо'}
 QUICK_LABELS.night_mode={'Day/night','День/ночь'}
 QUICK_LABELS.none={'No action','Нет действия'}
+local EXTRA={
+ first_page={"First page","Первая страница","GoToBeginning"},
+ last_page={"Last page","Последняя страница","GoToEnd"},
+ skim={"Browse pages","Листание книги","ShowSkimtoDialog"},
+ book_map={"Book map","Карта книги","ShowBookMap"},
+ book_info={"Book information","Сведения о книге","ShowBookInfo"},
+ book_description={"Book description","Аннотация","ShowBookDescription"},
+ dictionary={"Dictionary","Словарь","ShowDictionaryLookup"},
+ frontlight={"Frontlight","Подсветка","ShowFlDialog"},
+ light_toggle={"Toggle frontlight","Вкл./выкл. подсветку","ToggleFrontlight"},
+ wifi_toggle={"Toggle Wi-Fi","Вкл./выкл. Wi-Fi","ToggleWifi"},
+ full_refresh={"Full refresh","Обновить экран","FullRefresh"},
+ font_bigger={"Larger text","Увеличить шрифт","IncreaseFontSize"},
+ font_smaller={"Smaller text","Уменьшить шрифт","DecreaseFontSize"},
+ orientation={"Toggle orientation","Сменить ориентацию","SwapRotation"},
+ edit_panel={"Edit quick panel","Настроить быструю панель"},
+}
+for a,v in pairs(EXTRA) do QUICK_LABELS[a]={v[1],v[2]} end
+QUICK_LABELS.previous_page={"Previous page","Предыдущая страница"}
+QUICK_LABELS.next_page={"Next page","Следующая страница"}
 local function quick_label(action)
     local values=QUICK_LABELS[action]
     return values and t(values[1],values[2]) or '?'
@@ -98,7 +118,7 @@ end
 function CrossReaderZones:init()
     self.zones = dofile(self.path .. "/tap_zones.lua")
     self.quick_model=dofile(self.path.."/quick_panel_model.lua")
-    self.quick_menu=self.quick_model.normalize(G_reader_settings:readSetting("readerx_quick_panel_v2"))
+    self.quick_menu=self.quick_model.normalize(G_reader_settings:readSetting("readerx_quick_panel_v3") or G_reader_settings:readSetting("readerx_quick_panel_v2"))
     self.profile = clone_reference(self.zones.ALREADER_REFERENCE)
     local saved = G_reader_settings:readSetting("crossreader_zones_profile")
     -- Only known integer actions may be restored from untrusted/stale settings.
@@ -168,11 +188,16 @@ end
 function CrossReaderZones:_setQuickMenu(next)
     if not next then return false end
     self.quick_menu=self.quick_model.normalize(next)
-    G_reader_settings:saveSetting("readerx_quick_panel_v2",self.quick_menu)
+    G_reader_settings:saveSetting("readerx_quick_panel_v3",self.quick_menu)
     G_reader_settings:flush()
     return true
 end
 function CrossReaderZones:_quickAvailable(action)
+    if action=="none" then return false end
+    if action=="frontlight" or action=="light_toggle" then return Device:hasFrontlight() end
+    if action=="wifi_toggle" then return Device:hasWifiToggle() end
+    if action=="font_bigger" or action=="font_smaller" then return self.ui.rolling~=nil and self.ui.font~=nil end
+    if action=="visual_styles" then return self.readerx and self.readerx.styles~=nil end
     if action=="sync_settings" or action=="backup_settings" or action=="energy_sync_progress" then
         local sync=self.ui.crossreadersync
         return sync~=nil and type(sync[action=="energy_sync_progress" and "_energy_sync_now" or "_openControlCenter"])=="function"
@@ -187,66 +212,153 @@ function CrossReaderZones:_quickAvailable(action)
     if action=="recent_books" then return self.ui.history~=nil end
     return true
 end
-function CrossReaderZones:_showQuickActionPicker(index)
+function CrossReaderZones:_showQuickActionPicker(row,col,visual)
     local dialog
     local rows={}
+    local function reopen()
+        if visual then self:_quickPanel(nil,true) else self:_showQuickMenuEditor() end
+    end
+    local function finish(model)
+        if not model then return end
+        UIManager:close(dialog);self:_setQuickMenu(model);reopen()
+    end
+    rows[#rows+1]={
+        {text=t("← Move","← Сдвинуть"),enabled=self.quick_model.move(self.quick_menu,row,col,-1)~=nil,callback=function()
+            finish(self.quick_model.move(self.quick_menu,row,col,-1)) end},
+        {text=t("Move →","Сдвинуть →"),enabled=self.quick_model.move(self.quick_menu,row,col,1)~=nil,callback=function()
+            finish(self.quick_model.move(self.quick_menu,row,col,1)) end},
+    }
     local function add(action)
-        rows[#rows+1]={{text=quick_label(action)..(self.quick_menu.slots[index]==action and " ✓" or ""),
-            callback=function()
-                UIManager:close(dialog)
-                self:_setQuickMenu(self.quick_model.replace(self.quick_menu,index,action))
-                self:_showQuickMenuEditor()
-            end}}
+        local current=self.quick_menu.rows[row][col]==action
+        rows[#rows+1]={{text=quick_label(action)..(current and " ✓" or ""),
+            callback=function() finish(self.quick_model.replace(self.quick_menu,row,col,action)) end}}
     end
     add("none")
     for _,action in ipairs(self.quick_model.actions) do add(action) end
-    dialog=ButtonDialog:new{title=t("Quick panel slot ","Позиция быстрой панели ")..index,
-        buttons=rows,rows_per_page=7,width_factor=.94}
+    dialog=ButtonDialog:new{title=t("Button ","Кнопка ")..row.."."..col,
+        buttons=rows,rows_per_page=7,width_factor=.94,
+        tap_close_callback=reopen}
     UIManager:show(dialog)
     return true
+end
+function CrossReaderZones:_showQuickRow(row)
+    local dialog
+    local rows={}
+    local function refresh(model)
+        if not model then return end
+        UIManager:close(dialog);self:_setQuickMenu(model);self:_showQuickRow(row)
+    end
+    for ci,action in ipairs(self.quick_menu.rows[row]) do
+        local c=ci
+        rows[#rows+1]={
+            {text=ci..". "..quick_label(action),callback=function() UIManager:close(dialog);self:_showQuickActionPicker(row,c) end},
+            {text="−",enabled=#self.quick_menu.rows[row]>1,callback=function()
+                UIManager:close(dialog)
+                UIManager:show(require("ui/widget/confirmbox"):new{
+                    text=t("Remove this position?","Удалить эту позицию?").." "..quick_label(action),
+                    ok_callback=function() self:_setQuickMenu(self.quick_model.removeCell(self.quick_menu,row,c));self:_showQuickRow(row) end,
+                    cancel_callback=function() self:_showQuickRow(row) end})
+            end},
+        }
+    end
+    rows[#rows+1]={{text=t("+ Add position","+ Добавить позицию"),enabled=#self.quick_menu.rows[row]<self.quick_model.MAX_COLUMNS,
+        callback=function() refresh(self.quick_model.addCell(self.quick_menu,row)) end}}
+    rows[#rows+1]={{text=t("Remove row","Удалить ряд"),enabled=#self.quick_menu.rows>1,
+        callback=function()
+            UIManager:close(dialog)
+            UIManager:show(require("ui/widget/confirmbox"):new{
+                text=t("Remove this row and its positions?","Удалить ряд со всеми его позициями?"),
+                ok_callback=function() self:_setQuickMenu(self.quick_model.removeRow(self.quick_menu,row));self:_showQuickMenuEditor() end,
+                cancel_callback=function() self:_showQuickRow(row) end})
+        end}}
+    rows[#rows+1]={{text=t("Back to panel settings","К настройкам панели"),callback=function() UIManager:close(dialog);self:_showQuickMenuEditor() end}}
+    dialog=ButtonDialog:new{title=t("Row ","Ряд ")..row,buttons=rows,width_factor=.94,rows_per_page=7}
+    UIManager:show(dialog)
 end
 function CrossReaderZones:_showQuickMenuEditor()
     local dialog
     local rows={}
-    for i=1,10 do
-        local index=i
-        rows[#rows+1]={{text=string.format("%d. %s",index,quick_label(self.quick_menu.slots[index])),
-            callback=function() UIManager:close(dialog);self:_showQuickActionPicker(index) end}}
+    local function refresh(model)
+        UIManager:close(dialog)
+        self:_setQuickMenu(model);self:_showQuickMenuEditor()
     end
-    rows[#rows+1]={{text=t("AlReaderX defaults","По умолчанию (AlReaderX)"),
-        callback=function()
-            UIManager:close(dialog);self:_setQuickMenu(self.quick_model.default());self:_showQuickMenuEditor()
+    rows[#rows+1]={{text=t("Edit buttons on panel","Настроить кнопки на панели"),callback=function() UIManager:close(dialog);self:_quickPanel(nil,true) end}}
+    for ri,row in ipairs(self.quick_menu.rows) do
+        local r=ri
+        rows[#rows+1]={{text=t("Row ","Ряд ")..ri..": "..#row..t(" positions"," поз."),callback=function()
+            UIManager:close(dialog);self:_showQuickRow(r)
         end}}
+    end
+    rows[#rows+1]={{text=t("+ Add row","+ Добавить ряд"),enabled=#self.quick_menu.rows<self.quick_model.MAX_ROWS,
+        callback=function() refresh(self.quick_model.addRow(self.quick_menu)) end}}
+    local function numeric(key,label,lo,hi,unit)
+        rows[#rows+1]={{text=label..": "..self.quick_menu[key]..unit,callback=function()
+            UIManager:close(dialog)
+            UIManager:show(require("ui/widget/spinwidget"):new{title_text=label,value=self.quick_menu[key],value_min=lo,value_max=hi,
+                value_step=1,value_hold_step=5,precision="%d",unit=unit,ok_always_enabled=true,
+                callback=function(w) self:_setQuickMenu(self.quick_model.set(self.quick_menu,key,w.value));self:_showQuickMenuEditor() end})
+        end}}
+    end
+    numeric("size",t("Button size","Размер кнопок"),42,90,"")
+    numeric("icon",t("Icon size","Размер иконок"),32,70,"%")
+    local function cycle(key,label,values,labels)
+        local current=self.quick_menu[key]
+        local idx=1;for i,v in ipairs(values) do if v==current then idx=i end end
+        rows[#rows+1]={{text=label..": "..labels[idx],callback=function()
+            refresh(self.quick_model.set(self.quick_menu,key,values[idx%#values+1]))
+        end}}
+    end
+    cycle("align",t("Row alignment","Выравнивание рядов"),{"left","center","right"},
+        {t("Left","Слева"),t("Center","По центру"),t("Right","Справа")})
+    cycle("anchor",t("Panel position","Положение панели"),{"tap","top","center","bottom"},
+        {t("At tap","У касания"),t("Top","Сверху"),t("Center","По центру"),t("Bottom","Снизу")})
+    rows[#rows+1]={{text=t("Retain empty positions","Сохранять пустые позиции")..(self.quick_menu.keep_empty and " ✓" or ""),
+        callback=function() refresh(self.quick_model.set(self.quick_menu,"keep_empty",not self.quick_menu.keep_empty)) end}}
+    rows[#rows+1]={{text=t("AlReaderX defaults","По умолчанию (AlReaderX)"),callback=function()
+        UIManager:close(dialog)
+        UIManager:show(require("ui/widget/confirmbox"):new{text=t("Restore original panel?","Восстановить стандартную раскладку?"),
+            ok_callback=function() self:_setQuickMenu(self.quick_model.default());self:_showQuickMenuEditor() end,
+            cancel_callback=function() self:_showQuickMenuEditor() end})
+    end}}
     local old=G_reader_settings:readSetting("crossreader_quick_menu_v1")
     if type(old)=="table" then
-        rows[#rows+1]={{text=t("Import first 10 old buttons","Перенести первые 10 старых кнопок"),
-            callback=function()
-                UIManager:close(dialog)
-                local m,n=self.quick_model.fromLegacy(old)
-                UIManager:show(require("ui/widget/confirmbox"):new{
-                    text=t("Replace the current panel? Old layout is retained. Extra old buttons: ",
-                      "Заменить текущую панель? Старая раскладка сохранится. Не поместятся кнопок: ")..n,
-                    ok_callback=function() self:_setQuickMenu(m);self:_showQuickMenuEditor() end,
-                    cancel_callback=function() self:_showQuickMenuEditor() end})
-            end}}
+        rows[#rows+1]={{text=t("Import old panel","Перенести старые кнопки"),callback=function()
+            UIManager:close(dialog)
+            local model,n=self.quick_model.fromLegacy(old)
+            UIManager:show(require("ui/widget/confirmbox"):new{
+                text=t("Replace panel? Original settings retained. Unfitted buttons: ","Заменить панель? Старые настройки сохранены. Не поместятся кнопок: ")..n,
+                ok_callback=function() self:_setQuickMenu(model);self:_showQuickMenuEditor() end,
+                cancel_callback=function() self:_showQuickMenuEditor() end})
+        end}}
     end
-    rows[#rows+1]={{text=t("Preview panel","Предпросмотр панели"),
-        callback=function() UIManager:close(dialog);self:_quickPanel() end}}
-    dialog=ButtonDialog:new{title=t("Quick panel: 10 slots","Быстрая панель: 10 позиций"),
+    rows[#rows+1]={{text=t("Preview panel","Предпросмотр панели"),callback=function() UIManager:close(dialog);self:_quickPanel() end}}
+    dialog=ButtonDialog:new{title=t("Quick panel settings","Настройки быстрой панели"),
         buttons=rows,width_factor=.94,rows_per_page=7}
     UIManager:show(dialog)
     return true
 end
-function CrossReaderZones:_quickPanel(pos)
+function CrossReaderZones:_quickPanel(pos,edit)
     local class=dofile(self.path.."/quick_panel.lua")
-    local dialog=class:new{model=self.quick_model,config=self.quick_menu,path=self.path,anchor=pos,
+    local dialog=class:new{model=self.quick_model,config=self.quick_menu,path=self.path,anchor=pos,editing=edit,
         label=quick_label,available=function(a) return self:_quickAvailable(a) end,
+        edit=function(row,col) self:_showQuickActionPicker(row,col,true) end,
+        edit_close=function() self:_showQuickMenuEditor() end,
         dispatch=function(a) return self:_dispatch(a) end}
     UIManager:show(dialog)
     return true
 end
 
 function CrossReaderZones:_dispatch(action,pos)
+    if action=="edit_panel" then return self:_showQuickMenuEditor() end
+    if action=="font_bigger" or action=="font_smaller" then
+        if not self:_quickAvailable(action) then return true end
+        local size=self.ui.font.configurable.font_size
+        return self:_event("SetFontSize",size+(action=="font_bigger" and 1 or -1))
+    end
+    if EXTRA[action] and EXTRA[action][3] then
+        if not self:_quickAvailable(action) then return true end
+        return self:_event(EXTRA[action][3])
+    end
     if action=="recent_books" then return self:_event("ShowHist") end
     if action=="rotate_left" then return self:_event("IterateRotation",true) end
     if action=="rotate_right" then return self:_event("IterateRotation",false) end
