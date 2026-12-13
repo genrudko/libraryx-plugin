@@ -3,7 +3,6 @@ local InfoMessage = require("ui/widget/infomessage")
 local SpinWidget = require("ui/widget/spinwidget")
 local UIManager = require("ui/uimanager")
 local Screen = require("device").screen
-local TouchMenu = require("ui/widget/touchmenu")
 local Settings = require("libraryxsettings")
 local L = require("libraryxi18n").t
 local Icons = require("libraryxmenuicons")
@@ -322,22 +321,37 @@ function SettingsUI.menu()
     }
 end
 
+-- Reuse one settings model for both the host KOReader tab and LibraryX
+-- standalone UI, but render standalone rows with the independent surface.
 function SettingsUI.show(filemanager_menu, plugin)
     if plugin then SettingsUI.bind(plugin) end
-    local root = SettingsUI.menu()
-    local tab = { icon = "appbar.settings" }
-    for _, item in ipairs(root.sub_item_table or {}) do
-        tab[#tab + 1] = item
+    local Choice=require("libraryxchoices")
+    local function open(title,source)
+        local function rows()
+            local out={}
+            for _, item in ipairs(source() or {}) do
+                local raw=item.text_func and item.text_func() or item.text or ""
+                local text=raw:match("^.-  (.+)$") or raw
+                local children=item.sub_item_table or item.sub_item_table_func
+                local checked
+                if item.checked_func then checked=item.checked_func()==true end
+                out[#out+1]={text=text,checked=checked,radio=item.radio,
+                    outline=children and "folder" or nil,keep_open=true,
+                    action=function(view)
+                        if children then
+                            open(text,function()
+                                return item.sub_item_table_func and item.sub_item_table_func() or item.sub_item_table
+                            end)
+                        elseif item.callback then item.callback(view) end
+                    end}
+            end
+            return out
+        end
+        return Choice.show(title,nil,{factory=rows,host=filemanager_menu})
     end
-
-    local menu = TouchMenu:new{
-        title = L("settings"),
-        width = Screen:getWidth(),
-        tab_item_table = { tab },
-    }
-    KOReaderMenu.attach(menu, filemanager_menu)
+    local root = SettingsUI.menu()
+    local menu=open(L("settings"),function() return root.sub_item_table or {} end)
     Lifecycle.track(menu)
-    UIManager:show(menu)
     return menu
 end
 

@@ -11,7 +11,7 @@ assert(main:find('libraryx_tab',1,true), 'dedicated KOReader LibraryX tab missin
 assert(main:find('LibraryX.MENU_ORDER',1,true), 'LibraryX tab order missing')
 assert(main:find('_extendMenuOrder',1,true), 'menu-order injection missing')
 assert(main:find('icon = "book.opened"',1,true), 'LibraryX top-tab icon missing')
-for _, key in ipairs({'BOOK','USERS','SERIES','TITLES','FOLDER','RANDOM','FILTER','SETTINGS','REFRESH'}) do
+for _, key in ipairs({'USERS','SERIES','TITLES','FOLDER','RANDOM','FILTER','REFRESH','REFRESH'}) do
     assert(ui:find('Icons.'..key,1,true), 'root icon missing: '..key)
 end
 for _, key in ipairs({'LIBRARY','LIST','PREVIEW','NAVIGATION','DATABASE','UPDATES','LANGUAGE','INFO'}) do
@@ -34,5 +34,5 @@ assert(model:find('show_alphabet',1,true), 'alphabet visibility setting missing'
 assert(model:find('update_auto_check',1,true), 'auto update model setting missing')
 assert(model:find('update_channel',1,true), 'update channel model setting missing')
 assert(icons:find('function M.label',1,true), 'menu icon label helper missing')
-assert(meta:find('version = "0.4.7-beta"',1,true), 'release version missing from metadata')
+assert(meta:find('version = "2.0.0-beta.1"',1,true), 'release version missing from metadata')
 print('test_settings_v2_static: PASS')

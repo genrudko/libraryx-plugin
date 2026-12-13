@@ -238,6 +238,7 @@ function LibraryX:onCloseWidget()
 
     Lifecycle.closeAll()
     self.library_menu = nil
+    self.library_ui = nil
 end
 
 function LibraryX:getLibraryRoot()
@@ -245,9 +246,8 @@ function LibraryX:getLibraryRoot()
 end
 
 function LibraryX:refreshLibraryMenu()
-    if self.library_menu then
-        self.library_menu:updateItems()
-    end
+    if self.library_ui then self.library_ui:refreshRoot()
+    elseif self.library_menu then self.library_menu:updateItems() end
 end
 
 function LibraryX:setLibraryRoot(path)

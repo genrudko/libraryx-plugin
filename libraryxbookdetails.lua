@@ -1,186 +1,129 @@
-local Blitbuffer = require("ffi/blitbuffer")
-local ButtonTable = require("ui/widget/buttontable")
-local CenterContainer = require("ui/widget/container/centercontainer")
-local Device = require("device")
-local Font = require("ui/font")
-local FrameContainer = require("ui/widget/container/framecontainer")
-local Geom = require("ui/geometry")
-local ImageWidget = require("ui/widget/imagewidget")
-local InputContainer = require("ui/widget/container/inputcontainer")
-local ScrollableContainer = require("ui/widget/container/scrollablecontainer")
-local Size = require("ui/size")
-local TextBoxWidget = require("ui/widget/textboxwidget")
-local UIManager = require("ui/uimanager")
-local VerticalGroup = require("ui/widget/verticalgroup")
-local VerticalSpan = require("ui/widget/verticalspan")
-local util = require("util")
-local L = require("libraryxi18n").t
-local Settings = require("libraryxsettings")
-local KOReaderMenu = require("libraryxkoreadermenu")
-local Screen = Device.screen
-
-local BookDetails = InputContainer:extend{
-    plugin = nil, ui = nil, book = nil, cover_image = nil,
-    on_read = nil, on_favorites = nil,
-}
-
-local function scaledFace(name, base_size, percent)
-    local size = math.max(10, math.floor(base_size * percent / 100 + 0.5))
-    return Font:getFace(name, size)
-end
-
-local function textWidget(text, width, face, alignment, bold)
-    return TextBoxWidget:new{
-        text = tostring(text or ""), width = width, face = face,
-        alignment = alignment or "left", bold = bold,
-    }
-end
-
-local function addText(group, text, width, face, alignment, bold, gap)
-    if text and text ~= "" then
-        if #group > 0 and gap then
-            table.insert(group, VerticalSpan:new{ width = gap })
-        end
-        table.insert(group, textWidget(text, width, face, alignment, bold))
-    end
-end
+-- E-Ink book information: cover at left, centered title/author at right,
+-- body metadata underneath, independent bottom action strip.
+local BB=require("ffi/blitbuffer")
+local Device=require("device")
+local Screen=Device.screen
+local UIManager=require("ui/uimanager")
+local InputContainer=require("ui/widget/container/inputcontainer")
+local Surface=require("libraryxsurface")
+local Layout=require("libraryxlayout")
+local Geom=require("ui/geometry")
+local Font=require("ui/font")
+local TextBoxWidget=require("ui/widget/textboxwidget")
+local ImageWidget=require("ui/widget/imagewidget")
+local CenterContainer=require("ui/widget/container/centercontainer")
+local FrameContainer=require("ui/widget/container/framecontainer")
+local ScrollableContainer=require("ui/widget/container/scrollablecontainer")
+local VerticalGroup=require("ui/widget/verticalgroup")
+local HorizontalGroup=require("ui/widget/horizontalgroup")
+local VerticalSpan=require("ui/widget/verticalspan")
+local HorizontalSpan=require("ui/widget/horizontalspan")
+local util=require("util")
+local Settings=require("libraryxsettings")
+local L=require("libraryxi18n").t
+local KOReaderMenu=require("libraryxkoreadermenu")
+local BookDetails=Surface:extend{covers_fullscreen=true,stop_events_propagation=true}
+local function rect(x,y,w,h) return {x=x,y=y,w=w,h=h} end
+local function present(x) return x and x~="" end
 
 function BookDetails:init()
-    local screen_w, screen_h = Screen:getWidth(), Screen:getHeight()
-    local frame_w = math.floor(screen_w * 0.96)
-    local frame_h = math.floor(screen_h * 0.96)
-    local outer_padding = Screen:scaleBySize(10)
-    local content_w = frame_w - 2 * outer_padding
-
-    self.button_table = ButtonTable:new{
-        width = content_w, zero_sep = true, show_parent = self,
-        buttons = {{
-            {
-                text = L("read_book"),
-                callback = function() if self.on_read then self.on_read() end end,
-            },
-            {
-                text = L("favorites"),
-                callback = function() if self.on_favorites then self.on_favorites() end end,
-            },
-            { text = "×", callback = function() self:onClose() end },
-        }},
-    }
-
-    local scroll_h = frame_h - self.button_table:getSize().h
-        - 2 * outer_padding - Screen:scaleBySize(6)
-    local body = VerticalGroup:new{ align = "center" }
-
-    if self.cover_image then
-        local cover_scale = Settings.detailsCoverScale() / 100
-        local max_cover_w = math.floor(content_w * 0.84 * cover_scale)
-        local max_cover_h = math.floor(scroll_h * 0.70 * cover_scale)
-        local cover = ImageWidget:new{
-            image = self.cover_image, image_disposable = true,
-            scale_factor = 0, width = max_cover_w, height = max_cover_h,
-            alpha = false,
-        }
-        table.insert(body, CenterContainer:new{
-            dimen = Geom:new{ w = content_w, h = max_cover_h }, cover,
-        })
-        table.insert(body, VerticalSpan:new{ width = Screen:scaleBySize(18) })
-    else
-        table.insert(body, textWidget(L("no_cover"), content_w,
-            scaledFace("smallinfofont", 22, Settings.detailsBodyScale()), "center"))
-        table.insert(body, VerticalSpan:new{ width = Screen:scaleBySize(14) })
+    self.closed=false
+    self:clearPage()
+    self.g=Layout.make(Screen:getWidth(),Screen:getHeight(),"catalog","simple",nil,100,false)
+    local g=self.g;local p=g.px
+    local m=g.margin
+    self.dimen=Geom:new{x=0,y=0,w=g.w,h=g.h}
+    local body_width=g.w-2*m-p(20)
+    local body_height=g.panel_bottom-m-p(16)
+    local function face(n,scale) return self:face(n*(scale or 100)/100) end
+    local function text(s,w,n,align,scale)
+        return TextBoxWidget:new{text=tostring(s or ""),width=w,face=face(n,scale),
+            alignment=align or "left",line_height=.18}
     end
-
-    addText(body, self.book.title, content_w,
-        scaledFace("tfont", 26, Settings.detailsTitleScale()),
-        "center", false, Screen:scaleBySize(8))
-    local authors = self.book.authors and self.book.authors:gsub("\n", ", ") or ""
-    addText(body, authors, content_w,
-        scaledFace("infofont", 24, Settings.detailsBodyScale()),
-        "center", false, Screen:scaleBySize(12))
-
-    local description = self.book.description
-    if description and description ~= "" then
-        addText(body, util.htmlToPlainTextIfHtml(description), content_w,
-            scaledFace("infofont", 24, Settings.detailsBodyScale()),
-            "left", false, Screen:scaleBySize(24))
-    end
-
-    local meta = {}
-    if Settings.detailsShowMetadata()
-            and self.book.series and self.book.series ~= "" then
-        local series = self.book.series
-        if self.book.series_index then
-            series = series .. " • " .. tostring(self.book.series_index)
+    local function add(group,s,w,n,align,scale,gap)
+        if present(s) then
+            if #group>0 then table.insert(group,VerticalSpan:new{width=p(gap or 12)}) end
+            table.insert(group,text(s,w,n,align,scale))
         end
-        meta[#meta + 1] = '"' .. series .. '"'
     end
-    if Settings.detailsShowGenres()
-            and self.book.genres and self.book.genres ~= "" then
-        meta[#meta + 1] = self.book.genres:gsub("\n", ", ")
+    local book=self.book or {}
+    local body=VerticalGroup:new{align="left"}
+    local has_cover=self.cover_image~=nil
+    local title_w=has_cover and math.floor(body_width*.51)-p(12) or body_width
+    local heading=VerticalGroup:new{align="center"}
+    add(heading,book.title,title_w,24,"center",Settings.detailsTitleScale())
+    add(heading,book.authors and book.authors:gsub("\n",", "),title_w,20,"center",Settings.detailsBodyScale(),22)
+    if has_cover then
+        local cw=math.floor(body_width*.47*Settings.detailsCoverScale()/100)
+        cw=math.max(p(60),math.min(cw,math.floor(body_width*.50)))
+        local ch=math.min(math.floor(cw*1.48),math.floor(body_height*.72))
+        local cover=ImageWidget:new{image=self.cover_image,image_disposable=true,
+            scale_factor=0,width=cw,height=ch}
+        local header=HorizontalGroup:new{align="center",
+            CenterContainer:new{dimen=Geom:new{w=math.floor(body_width*.49),h=ch+p(16)},cover},
+            HorizontalSpan:new{width=p(8)},
+            heading}
+        table.insert(body,header)
+    else
+        table.insert(body,VerticalSpan:new{width=p(16)})
+        table.insert(body,heading)
+        table.insert(body,VerticalSpan:new{width=p(28)})
+    end
+    local description=book.description
+    if present(description) then
+        add(body,util.htmlToPlainTextIfHtml(description),body_width,17,"left",Settings.detailsBodyScale(),20)
+    end
+    if Settings.detailsShowMetadata() and present(book.series) then
+        local v='"'..book.series..(book.series_index and " • "..tostring(book.series_index) or "")..'"'
+        add(body,v,body_width,17,"left",Settings.detailsBodyScale(),22)
+    end
+    if Settings.detailsShowGenres() and present(book.genres) then
+        add(body,book.genres:gsub("\n",", "),body_width,17,"left",Settings.detailsBodyScale(),22)
     end
     if Settings.detailsShowMetadata() then
-        local lang = self.book.language and self.book.language:upper() or ""
-        if lang ~= "" then meta[#meta + 1] = '"' .. lang .. '"' end
-        if self.book.filesize and self.book.filesize > 0 then
-            meta[#meta + 1] = util.getFriendlySize(self.book.filesize)
-        end
+        local props={}
+        if present(book.language) then props[#props+1]='"'..book.language:upper()..'"' end
+        if book.filesize and book.filesize>0 then props[#props+1]=util.getFriendlySize(book.filesize) end
+        if #props>0 then add(body,table.concat(props,"\n"),body_width,17,"left",Settings.detailsBodyScale(),22) end
     end
-    if #meta > 0 then
-        addText(body, table.concat(meta, "\n"), content_w,
-            scaledFace("smallinfofont", 22, Settings.detailsBodyScale()),
-            "left", false, Screen:scaleBySize(24))
+    if Settings.detailsShowPath() then
+        add(body,book.path,body_width,16,"left",Settings.detailsBodyScale(),32)
     end
-    if Settings.detailsShowPath()
-            and self.book.path and self.book.path ~= "" then
-        addText(body, self.book.path, content_w,
-            scaledFace("x_smallinfofont", 20, Settings.detailsBodyScale()),
-            "left", false, Screen:scaleBySize(24))
-    end
-
-    self.scroll_widget = ScrollableContainer:new{
-        dimen = Geom:new{ w = content_w, h = scroll_h },
-        show_parent = self, body,
-    }
-    self.cropping_widget = self.scroll_widget
-
-    self.frame = FrameContainer:new{
-        width = frame_w, height = frame_h,
-        background = Blitbuffer.COLOR_WHITE,
-        bordersize = Size.border.window, radius = Size.radius.window,
-        padding = outer_padding,
-        VerticalGroup:new{
-            self.scroll_widget,
-            VerticalSpan:new{ width = Screen:scaleBySize(6) },
-            CenterContainer:new{
-                dimen = Geom:new{
-                    w = content_w, h = self.button_table:getSize().h,
-                },
-                self.button_table,
-            },
-        },
-    }
-
-    self[1] = CenterContainer:new{ dimen = Screen:getSize(), self.frame }
-    KOReaderMenu.attach(self, self.libraryx_filemanager_menu)
-    if Device:hasKeys() then
-        self.key_events.Close = { { Device.input.group.Back } }
-    end
+    self.scroll_widget=ScrollableContainer:new{dimen=Geom:new{w=g.w-2*m-p(16),h=body_height},
+        show_parent=self,body}
+    self.cropping_widget=self.scroll_widget
+    self[1]=self.scroll_widget
+    self:panel(rect(m,m,g.w-2*m,g.panel_bottom-m),p(6))
+    self:panel(rect(m,g.footer_y,g.w-2*m,g.bar),p(14))
+    local slot=p(78)
+    self:iconButton("book",rect(m,g.footer_y,slot,g.bar),function()
+        if self.on_read then self.on_read() end
+    end,true,32)
+    self:iconButton("favorite",rect(m+slot,g.footer_y,g.w-2*m-2*slot,g.bar),function()
+        if self.on_favorites then self.on_favorites() end
+    end,true,31)
+    self:iconButton("close",rect(g.w-m-slot,g.footer_y,slot,g.bar),function() self:onClose() end,true,27)
+    -- ScrollableContainer handles body gestures first; the footer owns only
+    -- its dedicated touch strip. Preserve the native KOReader menu bridge.
+    KOReaderMenu.attach(self,self.libraryx_filemanager_menu)
+    self:registerTouchZones({{id="libraryx_details_footer",ges="tap",
+        screen_zone={ratio_x=0,ratio_y=g.footer_y/g.h,ratio_w=1,ratio_h=1-g.footer_y/g.h},
+        handler=function(ges) return self:dispatch(ges,false) end}})
+    if Device:hasKeys() then self.key_events.Close={{"Back"}} end
 end
-
-function BookDetails:onClose()
-    UIManager:close(self)
-    return true
+function BookDetails:paintTo(bb,x,y)
+    Surface.paintTo(self,bb,x,y)
+    self.scroll_widget:paintTo(bb,x+self.g.margin+self.g.px(8),y+self.g.margin+self.g.px(8))
 end
-
-function BookDetails:onMultiSwipe()
+function BookDetails:onClose() UIManager:close(self);return true end
+function BookDetails:onMultiSwipe() return self:onClose() end
+function BookDetails:onSetDimensions()
+    -- Cover ownership transfers to the image widget. Reopen after rotation
+    -- rather than rebuilding with a freed cover bitmap.
     self:onClose()
-    return true
 end
-
 function BookDetails:onCloseWidget()
-    UIManager:setDirty(nil, function()
-        return "partial", self.frame and self.frame.dimen or nil
-    end)
+    if self.scroll_widget then self.scroll_widget:onCloseWidget();self.scroll_widget:free() end
+    Surface.onCloseWidget(self)
 end
-
 return BookDetails

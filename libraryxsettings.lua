@@ -5,6 +5,8 @@ local LEGACY_CARDS_KEY = "libraryx_cards_per_page"
 
 local specs = {
     language = { key = PREFIX .. "language", default = "system" },
+    catalog_filters = { key = PREFIX .. "catalog_filters", default = {} },
+    view_mode = { key = PREFIX .. "view_mode", default = "metadata" },
     list_density = { key = PREFIX .. "list_density", default = "auto" },
     list_font_scale = { key = PREFIX .. "list_font_scale", default = 100, min = 80, max = 120 },
     list_show_genres = { key = PREFIX .. "list_show_genres", default = true },
@@ -30,6 +32,10 @@ end
 
 local function normalize(name, value)
     local spec = assert(specs[name], "unknown LibraryX setting: " .. tostring(name))
+    if name == "catalog_filters" then return require("libraryxfilters").normalize(value) end
+    if name == "view_mode" then
+        return (value == "tile" or value == "simple") and value or "metadata"
+    end
     if name == "list_density" then
         if value == "auto" or value == nil then return "auto" end
         local n = tonumber(value)
@@ -57,7 +63,8 @@ end
 
 function Settings.get(name)
     local spec = assert(specs[name], "unknown LibraryX setting: " .. tostring(name))
-    local value = G_reader_settings and G_reader_settings:readSetting(spec.key) or nil
+    local value
+    if G_reader_settings then value = G_reader_settings:readSetting(spec.key) end
     if value == nil and name == "list_density" and G_reader_settings then
         value = G_reader_settings:readSetting(LEGACY_CARDS_KEY)
     end
@@ -93,7 +100,8 @@ end
 
 function Settings.listDensity()
     local value = Settings.get("list_density")
-    return value == "auto" and nil or value
+    if value == "auto" then return nil end
+    return value
 end
 
 function Settings.isAutoDensity() return Settings.get("list_density") == "auto" end

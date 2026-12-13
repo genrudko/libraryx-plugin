@@ -13,6 +13,7 @@ mkdir -p "$STAGE/docs"
 cp "$ROOT"/*.lua "$STAGE"/
 cp "$ROOT"/README.md "$STAGE"/
 cp "$ROOT"/docs/*.md "$STAGE/docs"/
+cp -a "$ROOT/icons" "$STAGE/"
 
 # Fail closed if the staged runtime module set differs from the source tree.
 diff -u \

@@ -1,9 +1,11 @@
 local BookDetails = require("libraryxbookdetails")
-local CheckButton = require("ui/widget/checkbutton")
 local FileManager = require("apps/filemanager/filemanager")
 local Screen = require("device").screen
-local Font = require("ui/font")
-local ButtonDialog = require("ui/widget/buttondialog")
+local InfoMessage = require("ui/widget/infomessage")
+local Choice = require("libraryxchoices")
+local Popup = require("libraryxpopup")
+local Filters = require("libraryxfilters")
+local InputDialog = require("ui/widget/inputdialog")
 local ReaderUI = require("apps/reader/readerui")
 local UIManager = require("ui/uimanager")
 local Lifecycle = require("libraryxlifecycle")
@@ -11,8 +13,9 @@ local util = require("util")
 local ffiUtil = require("ffi/util")
 local filemanagerutil = require("apps/filemanager/filemanagerutil")
 local LibraryRepo = require("libraryrepo")
-local AlReaderBookList = require("alreaderbooklist")
-local AlReaderCatalogMenu = require("alreadercatalogmenu")
+local Surface = require("libraryxsurface")
+local AlReaderBookList = Surface:extend{kind="books"}
+local AlReaderCatalogMenu = Surface:extend{kind="catalog"}
 local Debug = require("libraryxdebug")
 local L = require("libraryxi18n").t
 local Settings = require("libraryxsettings")
@@ -44,6 +47,7 @@ function LibraryUI.new(plugin, repo)
         plugin = assert(plugin),
         repo = repo or LibraryRepo.new(),
         menus = {},
+        filters = Settings.get("catalog_filters"),
     }, LibraryUI)
 end
 
@@ -55,6 +59,40 @@ end
 local function collate(a, b)
     if a == b then return false end
     return ffiUtil.strcoll(a or "", b or "")
+end
+
+function LibraryUI:filtered(books,skip)
+    return Filters.apply(books,self.filters,skip,os.time(),util.stringLower)
+end
+function LibraryUI:catalogBooks(skip)
+    return self:filtered(self.repo:listCatalogBooks(),skip)
+end
+function LibraryUI:rootSummary()
+    if not self.summary then self.summary=Filters.summary(self:catalogBooks()) end
+    return self.summary
+end
+function LibraryUI:refreshRoot()
+    self.summary=nil
+    local root=self.plugin.library_menu
+    if root and not root.closed and UIManager:isWidgetShown(root) then root:updateItems() end
+end
+function LibraryUI:saveFilters()
+    self.filters=Settings.set("catalog_filters",self.filters)
+    self:refreshRoot()
+    if self.filter_view and not self.filter_view.closed then self.filter_view:updateItems() end
+end
+function LibraryUI:clearFilters()
+    self.filters={}
+    self:saveFilters()
+    self:returnToRoot()
+end
+
+function LibraryUI:rememberMenu(menu)
+    for i=#self.menus,1,-1 do
+        if not UIManager:isWidgetShown(self.menus[i]) then table.remove(self.menus,i) end
+    end
+    self.menus[#self.menus+1]=menu
+    return menu
 end
 
 function LibraryUI:getSortMode()
@@ -269,10 +307,14 @@ function LibraryUI:showBookDetails(book)
     local full=self.repo:getBookDetails(book.id) or book
     Debug.log("show book details",full.path or "")
     local cover_image
-    local bookinfo=self.plugin.ui and self.plugin.ui.bookinfo
+    local bookinfo=(self.plugin.ui and self.plugin.ui.bookinfo) or require("apps/filemanager/filemanagerbookinfo")
     if bookinfo then
         local ok,image=pcall(bookinfo.getCoverImage,bookinfo,nil,full.path)
         if ok then cover_image=image end
+        if not full.description or full.description=="" then
+            local loaded,props=pcall(bookinfo.getDocProps,bookinfo,full.path)
+            if loaded and props then full.description=props.description end
+        end
     end
     local viewer
     viewer=BookDetails:new{
@@ -285,14 +327,13 @@ function LibraryUI:showBookDetails(book)
         end,
         on_favorites=function() self:showFavoriteDialog(full) end,
     }
-    self.menus[#self.menus+1]=viewer
+    self:rememberMenu(viewer)
     Lifecycle.track(viewer)
     UIManager:show(viewer)
 end
 
 function LibraryUI:openBook(menu, book)
     Debug.log("open book", book.path)
-    UIManager:close(menu)
     Lifecycle.markReaderLaunch()
     UIManager:nextTick(function()
         ReaderUI:showReader(book.path)
@@ -356,88 +397,50 @@ function LibraryUI:showGoTo(book)
 end
 
 function LibraryUI:removeDeletedBookFromMenu(menu,path)
-    if not menu or not menu.full_item_table then return end
+    if not menu or menu.closed or not menu.full_item_table then return end
     for i=#menu.full_item_table,1,-1 do
         local item=menu.full_item_table[i]
         if item.libraryx_book and item.libraryx_book.path == path then
             table.remove(menu.full_item_table,i)
         end
     end
-    menu.item_table=menu.full_item_table
-    menu:updateItems(1)
+    if menu.libraryx_source_books then
+        for i=#menu.libraryx_source_books,1,-1 do
+            if menu.libraryx_source_books[i].path==path then table.remove(menu.libraryx_source_books,i) end
+        end
+    end
+    menu:applySearch(menu.current_query or "")
+    self:refreshRoot()
 end
 
 function LibraryUI:showFavoriteDialog(book)
-    local specs=self.repo:listFavoriteCollections()
-    local width=math.floor(Screen:getWidth()*0.72)
-    local checks={}
-    local dialog
-    for _,spec in ipairs(specs) do
-        local slug=spec.slug
-        local check
-        check=CheckButton:new{
-            text=L(spec.label),
-            checked=self.repo:hasFavorite(book.id,slug),
-            width=width,
-            face=Font:getFace("smallinfofont"),
-            callback=function() self.repo:setFavorite(book.id,slug,check.checked) end,
-        }
-        checks[#checks+1]=check
+    local function rows()
+        local result={}
+        for _,spec in ipairs(self.repo:listFavoriteCollections()) do
+            local slug=spec.slug
+            result[#result+1]={text=L(spec.label),checked=self.repo:hasFavorite(book.id,slug),
+                keep_open=true,action=function()
+                    self.repo:setFavorite(book.id,slug,not self.repo:hasFavorite(book.id,slug))
+                end}
+        end
+        return result
     end
-    dialog=ButtonDialog:new{
-        title=L("favorites"),
-        width=math.floor(Screen:getWidth()*0.78),
-        _added_widgets=checks,
-        buttons={{
-            {text=L("done"),callback=function() UIManager:close(dialog) end},
-        }},
-    }
-    UIManager:show(dialog)
+    Choice.show(L("favorites"),nil,{factory=rows})
 end
 
 function LibraryUI:showBookActions(menu,book)
-    local dialog
-    dialog=ButtonDialog:new{
-        title=book.title or "",
-        buttons={
-            {
-                {
-                    text=L("read_book"),
-                    callback=function()
-                        UIManager:close(dialog)
-                        self:openBook(menu,book)
-                    end,
-                },
-                {
-                    text=L("delete_book"),
-                    callback=function()
-                        UIManager:close(dialog)
-                        FileManager:showDeleteFileDialog(book.path,function()
-                            self.repo:deleteBookByPath(book.path)
-                            self:removeDeletedBookFromMenu(menu,book.path)
-                        end)
-                    end,
-                },
-            },
-            {
-                {
-                    text=L("go_to"),
-                    callback=function()
-                        UIManager:close(dialog)
-                        self:showGoTo(book)
-                    end,
-                },
-                {
-                    text=L("favorites"),
-                    callback=function()
-                        UIManager:close(dialog)
-                        self:showFavoriteDialog(book)
-                    end,
-                },
-            },
-        },
-    }
-    UIManager:show(dialog)
+    local pos=menu and menu.last_tap or {}
+    require("libraryxpopup").showRows({
+        {outline="book",text=L("read_book"),callback=function() self:openBook(menu,book) end},
+        {outline="trash",text=L("delete_book"),callback=function()
+            FileManager:showDeleteFileDialog(book.path,function()
+                self.repo:deleteBookByPath(book.path)
+                self:removeDeletedBookFromMenu(menu,book.path)
+            end)
+        end},
+        {outline="folder",text=L("go_to"),callback=function() self:showGoTo(book) end},
+        {outline="favorite",text=L("favorites"),callback=function() self:showFavoriteDialog(book) end},
+    },pos.x,pos.y)
 end
 
 local upper_cyr = {
@@ -466,159 +469,55 @@ function LibraryUI:alphabetKey(book, mode)
 end
 
 function LibraryUI:showAlphabet(menu, books, mode)
-    if mode ~= SORT_TITLE and mode ~= SORT_AUTHOR and mode ~= SORT_SERIES then
-        local InfoMessage = require("ui/widget/infomessage")
-        UIManager:show(InfoMessage:new{
-            text = L("no_alphabet"),
-            timeout = 3,
-        })
-        return
-    end
-
-    local first_positions = {}
-    local letters = {}
-    for i, book in ipairs(books) do
-        local letter = firstLetter(self:alphabetKey(book, mode))
-        if not first_positions[letter] then
-            first_positions[letter] = i
-            letters[#letters + 1] = letter
+    local rows,seen={},{}
+    -- Work on the actual filtered display order, never the unfiltered snapshot.
+    for i,item in ipairs(menu.item_table or {}) do
+        local letter=firstLetter(self:alphabetKey(item.libraryx_book,mode))
+        if not seen[letter] then
+            seen[letter]=true
+            local position=i
+            rows[#rows+1]={text=letter,value=tostring(i),action=function()
+                menu:switchItemTable(nil,nil,position)
+            end}
         end
     end
-
-    local rows, row = {}, {}
-    local dialog
-    for _, letter in ipairs(letters) do
-        local position = first_positions[letter]
-        row[#row + 1] = {
-            text = letter,
-            callback = function()
-                UIManager:close(dialog)
-                menu:switchItemTable(nil, nil, position)
-            end,
-        }
-        if #row == 6 then
-            rows[#rows + 1] = row
-            row = {}
-        end
-    end
-    if #row > 0 then rows[#rows + 1] = row end
-
-    dialog = ButtonDialog:new{
-        title = L("alphabet_index"),
-        buttons = rows,
-    }
-    UIManager:show(dialog)
+    if #rows==0 then return end
+    Choice.show(L("alphabet_index"),rows)
 end
 
-function LibraryUI:showListScaleDialog(menu, recreate)
-    local current = Settings.get("list_density")
-    local dialog
-
-    local function choose(value)
-        Settings.set("list_density", value)
-        UIManager:close(dialog)
-        if menu then UIManager:close(menu) end
-        if recreate then recreate() end
+function LibraryUI:showListScaleDialog(menu,recreate)
+    local current=Settings.get("list_density")
+    local rows={}
+    local function option(value,label)
+        rows[#rows+1]={text=label,checked=current==value,radio=true,action=function()
+            Settings.set("list_density",value)
+            if menu and not menu.closed then menu:updateItems() end
+        end}
     end
-
-    local function option(count)
-        return {
-            text = string.format(L("books_per_screen"), count)
-                .. (current == count and " ✓" or ""),
-            callback = function() choose(count) end,
-        }
-    end
-
-    local auto = {
-        text = L("density_auto") .. (current == "auto" and " ✓" or ""),
-        callback = function() choose("auto") end,
-    }
-
-    dialog = ButtonDialog:new{
-        title = L("list_scale"),
-        buttons = {
-            { auto },
-            { option(3), option(4) },
-            { option(5), option(6) },
-            { option(7), option(8) },
-            { option(9), option(10) },
-        },
-    }
-    UIManager:show(dialog)
+    option("auto",L("density_auto"))
+    for n=3,10 do option(n,string.format(L("books_per_screen"),n)) end
+    Choice.show(L("list_scale"),rows)
 end
 
-function LibraryUI:showBookListMore(menu, books, mode, recreate)
-    local dialog
-    dialog = ButtonDialog:new{
-        title = L("more"),
-        buttons = {
-            {
-                {
-                    text = L("list_scale"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        self:showListScaleDialog(menu, recreate)
-                    end,
-                },
-            },
-        },
-    }
-    UIManager:show(dialog)
+function LibraryUI:showBookListMore(menu,books,mode,recreate)
+    menu:showViewOptions()
 end
 
 function LibraryUI:showSortDialog(menu, opts)
-    local mode = opts.sort_mode
-    local reverse = opts.reverse == true
-    local locked = opts.locked_sort
-    local dialog
-
-    local function reload(new_mode, new_reverse)
-        UIManager:close(dialog)
-        UIManager:close(menu)
-        opts.reload(new_mode, new_reverse)
+    local mode=opts.sort_mode
+    local reverse=opts.reverse==true
+    local rows={}
+    local modes=opts.modes or {SORT_TITLE,SORT_AUTHOR,SORT_SERIES,SORT_ADDED,SORT_FILEDATE,SORT_RECENT}
+    if not opts.locked_sort then
+        for _,value in ipairs(modes) do
+            local key=value
+            rows[#rows+1]={text=self:sortLabel(key),radio=key==mode,
+                callback=function() opts.reload(key,reverse) end}
+        end
     end
-
-    local rows = {}
-    if not locked then
-        rows[#rows + 1] = {
-            {
-                text = L("sort_title") .. (mode == SORT_TITLE and " ✓" or ""),
-                callback = function() reload(SORT_TITLE, reverse) end,
-            },
-            {
-                text = L("sort_author") .. (mode == SORT_AUTHOR and " ✓" or ""),
-                callback = function() reload(SORT_AUTHOR, reverse) end,
-            },
-        }
-        rows[#rows + 1] = {
-            {
-                text = L("sort_series") .. (mode == SORT_SERIES and " ✓" or ""),
-                callback = function() reload(SORT_SERIES, reverse) end,
-            },
-            {
-                text = L("sort_added") .. (mode == SORT_ADDED and " ✓" or ""),
-                callback = function() reload(SORT_ADDED, reverse) end,
-            },
-        }
-        rows[#rows + 1] = {
-            {
-                text = L("sort_filedate") .. (mode == SORT_FILEDATE and " ✓" or ""),
-                callback = function() reload(SORT_FILEDATE, reverse) end,
-            },
-        }
-    end
-    rows[#rows + 1] = {
-        {
-            text = reverse and L("normal_order") or L("reverse_order"),
-            callback = function() reload(mode, not reverse) end,
-        },
-    }
-
-    dialog = ButtonDialog:new{
-        title = L("sort"),
-        buttons = rows,
-    }
-    UIManager:show(dialog)
+    rows[#rows+1]={text=L("reverse_order"),toggle=reverse,
+        callback=function() opts.reload(mode,not reverse) end}
+    Popup.showRows(rows,nil,nil,{centered=true,width_units=330})
 end
 
 function LibraryUI:_showBooks(title, books, opts)
@@ -636,18 +535,24 @@ function LibraryUI:_showBooks(title, books, opts)
     })
     local menu
 
-    local function reload(new_mode, new_reverse)
-        if not locked then
-            self:setSortMode(new_mode)
-            self:setSortReverse(new_reverse)
-        end
-        opts.reload(new_mode, new_reverse)
+    local function reload(new_mode,new_reverse)
+        mode=locked or new_mode
+        reverse=new_reverse==true
+        if opts.onSortChanged then opts.onSortChanged(mode,reverse)
+        elseif not locked then self:setSortMode(mode);self:setSortReverse(reverse) end
+        self:sortBooks(books,mode,reverse)
+        local fresh,metadata=self:toBookListItems(books,{series_context=opts.series_context==true})
+        menu.sort_label=self:sortShortLabel(mode)..(reverse and " ↓" or "")
+        menu:replaceItems(fresh,metadata)
     end
 
     menu = AlReaderBookList:new{
         title = title,
         item_table = items,
         libraryx_display_metadata = display_meta,
+        libraryx_source_books = books,
+        onCloseLibrary = function() Lifecycle.closeAll() end,
+        onRootTap = function() self:returnToRoot() end,
         libraryx_filemanager_menu = self.plugin.ui and self.plugin.ui.menu,
         sort_label = self:sortShortLabel(mode) .. (reverse and " ↓" or ""),
         libraryx_header_left_icon = opts.header_left_icon,
@@ -661,6 +566,7 @@ function LibraryUI:_showBooks(title, books, opts)
         end,
         onSortTap = function()
             self:showSortDialog(menu, {
+                modes=opts.modes,
                 sort_mode = mode,
                 reverse = reverse,
                 locked_sort = locked,
@@ -668,17 +574,15 @@ function LibraryUI:_showBooks(title, books, opts)
             })
         end,
         onAlphabetTap = Settings.showAlphabet()
-            and (mode == SORT_TITLE or mode == SORT_AUTHOR or mode == SORT_SERIES)
             and function()
-                self:showAlphabet(menu, books, mode)
+                if mode==SORT_TITLE or mode==SORT_AUTHOR or mode==SORT_SERIES then self:showAlphabet(menu, books, mode) end
             end or nil,
-        onMoreTap = function()
-            self:showBookListMore(menu, books, mode, function()
-                opts.reload(mode, reverse)
-            end)
-        end,
+        onMoreTap = function() menu:showViewOptions() end,
+        onFiltersTap = function() self:returnToRoot();self:showDataFilters() end,
+        onClearFilters = function() self:clearFilters() end,
+        onViewSettings = function() self:showListScaleDialog(menu) end,
     }
-    self.menus[#self.menus + 1] = menu
+    self:rememberMenu(menu)
     Lifecycle.track(menu)
     if opts.onMenuReady then opts.onMenuReady(menu) end
     UIManager:show(menu)
@@ -704,7 +608,7 @@ end
 
 
 function LibraryUI:showAllBooks(sort_mode, reverse)
-    local books = self.repo:listCatalogBooks(10000, 0)
+    local books = self:catalogBooks()
     self:showBooks(L("all_books"), books, {
         sort_mode = sort_mode or self:getSortMode(),
         reverse = reverse,
@@ -732,104 +636,33 @@ end
 function LibraryUI:openSeries(series_name, title)
     return self:guardedAction("open series: " .. tostring(series_name), function()
         Debug.log("series query begin", series_name)
-        local books = self.repo:listBooksBySeries(series_name)
+        local books = self:filtered(self.repo:listBooksBySeries(series_name))
         Debug.log("series query ok", series_name, "count=" .. tostring(#books))
         self:showSeriesBooks(title, books)
     end)
 end
 
-function LibraryUI:showSeriesSortDialog(menu, title, books, mode, reverse)
-    local dialog
-    local function choose(new_mode, new_reverse)
-        self:setSeriesSortMode(new_mode)
-        self:setSeriesSortReverse(new_reverse)
-        UIManager:close(dialog)
-        UIManager:close(menu)
-        self:showSeriesBooks(title, books, new_mode, new_reverse)
-    end
-
-    dialog = ButtonDialog:new{
-        title = L("sort"),
-        buttons = {
-            {
-                {
-                    text = L("sort_series_index") .. (mode == SORT_SERIES_INDEX and " ✓" or ""),
-                    callback = function() choose(SORT_SERIES_INDEX, reverse) end,
-                },
-                {
-                    text = L("sort_title") .. (mode == SORT_TITLE and " ✓" or ""),
-                    callback = function() choose(SORT_TITLE, reverse) end,
-                },
-            },
-            {
-                {
-                    text = L("sort_author") .. (mode == SORT_AUTHOR and " ✓" or ""),
-                    callback = function() choose(SORT_AUTHOR, reverse) end,
-                },
-                {
-                    text = L("sort_added") .. (mode == SORT_ADDED and " ✓" or ""),
-                    callback = function() choose(SORT_ADDED, reverse) end,
-                },
-            },
-            {
-                {
-                    text = L("sort_filedate") .. (mode == SORT_FILEDATE and " ✓" or ""),
-                    callback = function() choose(SORT_FILEDATE, reverse) end,
-                },
-                {
-                    text = reverse and L("normal_order") or L("reverse_order"),
-                    callback = function() choose(mode, not reverse) end,
-                },
-            },
-        },
-    }
-    UIManager:show(dialog)
+function LibraryUI:showSeriesSortDialog(menu,title,books,mode,reverse)
+    self:showSortDialog(menu,{
+        sort_mode=mode,reverse=reverse,
+        modes={SORT_SERIES_INDEX,SORT_TITLE,SORT_AUTHOR,SORT_ADDED,SORT_FILEDATE},
+        reload=function(m,r)
+            self:setSeriesSortMode(m);self:setSeriesSortReverse(r)
+            self:sortBooks(books,m,r)
+            local items,meta=self:toBookListItems(books,{series_context=true})
+            menu.sort_label=self:sortShortLabel(m)..(r and " ↓" or "")
+            menu:replaceItems(items,meta)
+        end})
 end
 
 function LibraryUI:showSeriesBooks(title, books, sort_mode, reverse)
-    Debug.log("show series books SAFE CARD", title or "", "count=" .. tostring(#(books or {})))
-
-    local mode = sort_mode or self:getSeriesSortMode()
-    if reverse == nil then reverse = self:getSeriesSortReverse() end
-
-    self:sortBooks(books, mode, reverse)
-
-    local items, display_meta = self:toBookListItems(books, {
-        series_context = true,
+    Debug.log("show series books SAFE CARD",title or "","count="..tostring(#books))
+    if reverse==nil then reverse=self:getSeriesSortReverse() end
+    return self:showBooks(title,books,{
+        sort_mode=sort_mode or self:getSeriesSortMode(),reverse=reverse,
+        series_context = true,modes={SORT_SERIES_INDEX,SORT_TITLE,SORT_AUTHOR,SORT_ADDED,SORT_FILEDATE},
+        onSortChanged=function(m,r) self:setSeriesSortMode(m);self:setSeriesSortReverse(r) end,
     })
-
-    local menu
-    menu = AlReaderBookList:new{
-        title = title,
-        item_table = items,
-        libraryx_display_metadata = display_meta,
-        libraryx_filemanager_menu = self.plugin.ui and self.plugin.ui.menu,
-        sort_label = self:sortShortLabel(mode) .. (reverse and " ↓" or ""),
-        onMenuSelect = function(_, item)
-            self:showBookDetails(item.libraryx_book)
-        end,
-        onMenuHold = function(_, item)
-            self:showBookActions(menu, item.libraryx_book)
-        end,
-        onSortTap = function()
-            self:showSeriesSortDialog(menu, title, books, mode, reverse)
-        end,
-        onAlphabetTap = Settings.showAlphabet()
-            and (mode == SORT_TITLE or mode == SORT_AUTHOR)
-            and function()
-                self:showAlphabet(menu, books, mode)
-            end or nil,
-        onMoreTap = function()
-            self:showBookListMore(menu, books, mode, function()
-                self:showSeriesBooks(title, books, mode, reverse)
-            end)
-        end,
-    }
-
-    self.menus[#self.menus + 1] = menu
-    Lifecycle.track(menu)
-    UIManager:show(menu)
-    Debug.log("show series books SAFE CARD shown", title or "", "sort=" .. tostring(mode), "reverse=" .. tostring(reverse))
 end
 
 local upper_cyr_catalog = {
@@ -874,60 +707,37 @@ function LibraryUI:sortCatalogRows(rows, reverse)
 end
 
 function LibraryUI:showCatalogAlphabet(menu, rows)
-    local first_positions = {}
-    local letters = {}
-    for i, row in ipairs(rows) do
-        local letter = catalogFirstLetter(row.name or row.text or "")
-        if not first_positions[letter] then
-            first_positions[letter] = i
-            letters[#letters + 1] = letter
+    local choices,seen={},{}
+    for i,item in ipairs(menu.item_table or {}) do
+        local letter=catalogFirstLetter(item.text)
+        if not seen[letter] then
+            seen[letter]=true
+            local position=i
+            choices[#choices+1]={text=letter,value=tostring(position),action=function()
+                menu:switchItemTable(nil,nil,position)
+            end}
         end
     end
-
-    local dialog
-    local buttons, line = {}, {}
-    for _, letter in ipairs(letters) do
-        local position = first_positions[letter]
-        line[#line + 1] = {
-            text = letter,
-            callback = function()
-                UIManager:close(dialog)
-                menu:switchItemTable(nil, nil, position)
-            end,
-        }
-        if #line == 6 then
-            buttons[#buttons + 1] = line
-            line = {}
-        end
-    end
-    if #line > 0 then buttons[#buttons + 1] = line end
-
-    dialog = ButtonDialog:new{
-        title = L("alphabet_index"),
-        buttons = buttons,
-    }
-    UIManager:show(dialog)
+    if #choices>0 then Choice.show(L("alphabet_index"),choices) end
 end
 
-function LibraryUI:showCatalogMore(menu, rows, kind, recreate, alphabet_enabled)
-    local reverse = self:getCatalogReverse(kind)
-    local dialog = ButtonDialog:new{
-        title = L("sort"),
-        buttons = {
-            {
-                {
-                    text = reverse and L("normal_order") or L("reverse_order"),
-                    callback = function()
-                        self:setCatalogReverse(kind, not reverse)
-                        UIManager:close(dialog)
-                        UIManager:close(menu)
-                        recreate()
-                    end,
-                },
-            },
-        },
+function LibraryUI:showCatalogMore(menu,rows,kind,recreate,alphabet_enabled)
+    local reverse=self:getCatalogReverse(kind)
+    local choices={
+        {text=L("reverse_order"),toggle=reverse,callback=function()
+            self:setCatalogReverse(kind,not reverse)
+            local items=menu.full_item_table
+            local i,j=1,#items
+            while i<j do items[i],items[j]=items[j],items[i];i=i+1;j=j-1 end
+            menu:replaceItems(items)
+        end},
     }
-    UIManager:show(dialog)
+    if alphabet_enabled then
+        choices[#choices+1]={text=L("alphabet_index"),outline="library",callback=function()
+            self:showCatalogAlphabet(menu, rows)
+        end}
+    end
+    Popup.showRows(choices,nil,nil,{centered=true,width_units=330})
 end
 
 function LibraryUI:showCatalogList(opts)
@@ -951,6 +761,8 @@ function LibraryUI:showCatalogList(opts)
             libraryx_search_text = r.search_text or r.name or r.text or "",
             mandatory = r.count ~= nil and tostring(r.count) or r.mandatory,
             mandatory_func = r.mandatory_func,
+            libraryx_icon = r.icon,
+            libraryx_subtitle = r.subtitle,
             callback = r.callback,
             hold_callback = r.hold_callback,
         }
@@ -962,6 +774,8 @@ function LibraryUI:showCatalogList(opts)
 
     menu = AlReaderCatalogMenu:new{
         title = opts.title,
+        onCloseLibrary = function() Lifecycle.closeAll() end,
+        onRootTap = function() self:returnToRoot() end,
         item_table = items,
         libraryx_filemanager_menu = self.plugin.ui and self.plugin.ui.menu,
         enable_search = opts.enable_search ~= false,
@@ -990,28 +804,33 @@ function LibraryUI:showCatalogList(opts)
             end
         end,
     }
-    self.menus[#self.menus + 1] = menu
+    self:rememberMenu(menu)
     Lifecycle.track(menu)
     UIManager:show(menu)
 end
 
 function LibraryUI:showTitles(reverse)
-    if reverse == nil then
-        reverse = G_reader_settings:isTrue(TITLES_REVERSE_KEY)
+    local groups={}
+    for _,book in ipairs(self:catalogBooks()) do
+        local title=book.title or book.path
+        groups[title]=groups[title] or {}
+        groups[title][#groups[title]+1]=book
     end
-    local books = self.repo:listCatalogBooks(10000, 0)
-    self:showBooks(L("titles"), books, {
-        locked_sort = SORT_TITLE,
-        reverse = reverse,
-        reload = function(_, new_reverse)
-            G_reader_settings:saveSetting(TITLES_REVERSE_KEY, new_reverse == true)
-            self:showTitles(new_reverse)
-        end,
-    })
+    local rows={}
+    for name,books in pairs(groups) do
+        local title,group=name,books
+        rows[#rows+1]={name=title,count=#group,callback=function()
+            if #group==1 then self:showBookDetails(group[1])
+            else self:showBooks(L("titles").." / "..title,group,{sort_mode=SORT_AUTHOR}) end
+        end}
+    end
+    self:showCatalogList{
+        title=L("titles"),rows=rows,kind="titles",footer_label=L("alphabetical_short"),
+        recreate=function() self:showTitles() end}
 end
 
 function LibraryUI:showAuthor(author)
-    local books = self.repo:listBooksByAuthor(author.id)
+    local books = self:filtered(self.repo:listBooksByAuthor(author.id))
     local by_series = {}
     local standalone = {}
 
@@ -1038,9 +857,7 @@ function LibraryUI:showAuthor(author)
             callback = function()
                 Debug.log("author series selected", author.name, n,
                     "group_count=" .. tostring(#grouped))
-                self:openSeries(
-                    n,
-                    L("authors") .. " / " .. author.name .. " / " .. n)
+                self:showSeriesBooks(L("authors") .. " / " .. author.name .. " / " .. n,grouped)
             end,
         }
     end
@@ -1082,13 +899,12 @@ end
 
 function LibraryUI:showAuthors()
     local rows = {}
+    local counts=self:rootSummary().authors
     for _, author in ipairs(self.repo:listAuthors()) do
-        local a = author
-        rows[#rows + 1] = {
-            name = a.name,
-            count = a.count,
-            callback = function() self:showAuthor(a) end,
-        }
+        local a=author
+        if counts[a.name] then
+            rows[#rows+1]={name=a.name,count=counts[a.name],callback=function() self:showAuthor(a) end}
+        end
     end
 
     self:showCatalogList{
@@ -1102,17 +918,11 @@ end
 
 function LibraryUI:showSeries()
     local rows = {}
-    for _, series in ipairs(self.repo:listSeries()) do
-        local sr = series
-        rows[#rows + 1] = {
-            name = sr.name,
-            count = sr.count,
-            callback = function()
-                self:openSeries(
-                    sr.name,
-                    L("series") .. " / " .. sr.name)
-            end,
-        }
+    for name,count in pairs(self:rootSummary().series) do
+        local sr=name
+        rows[#rows+1]={name=sr,count=count,callback=function()
+            self:openSeries(sr,L("series").." / "..sr)
+        end}
     end
 
     self:showCatalogList{
@@ -1126,13 +936,13 @@ end
 
 function LibraryUI:showFolders()
     local rows = {}
-    for _, folder in ipairs(self.repo:listFolders()) do
-        local f = folder
+    for name,count in pairs(self:rootSummary().folders) do
+        local f = {name=name,count=count}
         rows[#rows + 1] = {
             name = f.name,
             count = f.count,
             callback = function()
-                local books = self.repo:listBooksByFolder(f.name)
+                local books = self:filtered(self.repo:listBooksByFolder(f.name))
                 self:showBooks(L("folders") .. " / " .. f.name, books, {
                     sort_mode = SORT_TITLE,
                     reverse = false,
@@ -1374,27 +1184,94 @@ function LibraryUI:showAdditionalFilter(books)
     }
 end
 
+local filter_fields={
+    {key="language",label="filter_language"},
+    {key="genres",label="filter_genres"},
+    {key="scan_date",label="filter_scan_date"},
+    {key="novelty",label="filter_file_novelty"},
+    {key="format",label="filter_format"},
+    {key="text",label="filter_additional"},
+    {key="status",label="filter_reading_state"},
+}
+function LibraryUI:showFilterValues(field,label)
+    local function display(value)
+        return (field=="novelty" or field=="status") and L(value) or value
+    end
+    local function rows()
+        local result={}
+        local counts=Filters.counts(self:catalogBooks(field),field)
+        local state=self.filters
+        if field=="genres" then
+            for value in pairs(state.genres or {}) do counts[value]=counts[value] or 0 end
+        elseif state[field] then counts[state[field]]=counts[state[field]] or 0 end
+        result[1]={text=L("filter_any"),checked=not state[field],radio=field~="genres",keep_open=true,
+            action=function() self.filters[field]=nil;self:saveFilters() end}
+        local keys={}
+        for value in pairs(counts) do keys[#keys+1]=value end
+        table.sort(keys,function(a,b) return collate(display(a),display(b)) end)
+        for _,value in ipairs(keys) do
+            local key=value
+            if field=="genres" then
+                local v=(state.genres or {})[key] or 0
+                local mark=v==1 and "+" or v==-1 and "−" or "○"
+                result[#result+1]={text=display(key),value=mark.."  "..counts[key],keep_open=true,
+                    action=function()
+                        local genres=self.filters.genres or {}
+                        local old=genres[key]
+                        if old==1 then genres[key]=-1
+                        elseif old==-1 then genres[key]=nil
+                        else genres[key]=1 end
+                        self.filters.genres=next(genres) and genres or nil
+                        self:saveFilters()
+                    end}
+            else
+                result[#result+1]={text=display(key).."  ("..counts[key]..")",checked=state[field]==key,radio=true,
+                    keep_open=true,action=function()
+                        self.filters[field]=key;self:saveFilters()
+                    end}
+            end
+        end
+        return result
+    end
+    return Choice.show(label,nil,{factory=rows})
+end
+function LibraryUI:showFilterText()
+    local dialog
+    local function apply(value)
+        UIManager:close(dialog)
+        value=tostring(value or ""):gsub("^%s+",""):gsub("%s+$","")
+        self.filters.text=value~="" and value or nil
+        self:saveFilters()
+    end
+    dialog=InputDialog:new{title=L("filter_additional"),input=self.filters.text or "",buttons={{
+        {text=L("cancel"),callback=function() UIManager:close(dialog) end},
+        {text=L("done"),is_enter_default=true,callback=function() apply(dialog:getInputText()) end},
+    },{{text=L("clear_search"),callback=function() apply("") end}}}}
+    Lifecycle.track(dialog);UIManager:show(dialog);dialog:onShowKeyboard()
+end
 function LibraryUI:showDataFilters()
-    local books = self.repo:listCatalogBooks(10000, 0)
-    local rows = {
-        { name=L("filter_language"), callback=function() self:showLanguageFilter(books) end },
-        { name=L("filter_genres"), callback=function() self:showGenreFilter(books) end },
-        { name=L("filter_scan_date"), callback=function() self:showScanDateFilter(books) end },
-        { name=L("filter_file_novelty"), callback=function() self:showFileNoveltyFilter(books) end },
-        { name=L("filter_additional"), callback=function() self:showAdditionalFilter(books) end },
-        { name=L("filter_format"), callback=function() self:showFormatFilter(books) end },
-    }
-
-    self:showCatalogList{
-        title = L("data_filters"),
-        rows = rows,
-        kind = "filters_root",
-        fixed_order = true,
-        enable_search = false,
-        show_more = false,
-        footer_label = L("filters_short"),
-        recreate = function() self:showDataFilters() end,
-    }
+    local function rows()
+        local out={}
+        for _,spec in ipairs(filter_fields) do
+            local field,label=spec.key,spec.label
+            local v=self.filters[field]
+            if field=="genres" and v then v=tostring(Filters.countKeys(v)) end
+            if v and (field=="novelty" or field=="status") then v=L(v) end
+            out[#out+1]={text=L(label),value=v or L("filter_any"),keep_open=true,
+                action=function()
+                    if field=="text" then self:showFilterText()
+                    else self:showFilterValues(field,L(label)) end
+                end}
+        end
+        out[#out+1]={text=L("clear_filters"),outline="filter",keep_open=true,action=function()
+            self.filters={};self:saveFilters()
+        end}
+        out[#out+1]={text=L("all_books"),value=tostring(self:rootSummary().books),
+            action=function() self:showAllBooks() end}
+        return out
+    end
+    self.filter_view=Choice.show(L("data_filters"),nil,{factory=rows})
+    return self.filter_view
 end
 
 function LibraryUI:favoriteLabel(slug)
@@ -1405,34 +1282,23 @@ function LibraryUI:favoriteLabel(slug)
     return L("favorite_all")
 end
 
-function LibraryUI:showFavoritePicker(menu, current_slug)
-    local dialog
-    local rows = {}
-    local choices = {{ slug=nil, label="favorite_all" }}
-    for _, spec in ipairs(self.repo:listFavoriteCollections()) do
-        choices[#choices+1] = { slug=spec.slug, label=spec.label }
+function LibraryUI:showFavoritePicker(menu,current_slug)
+    local choices={{slug=false,label="favorite_all"}}
+    for _,spec in ipairs(self.repo:listFavoriteCollections()) do choices[#choices+1]=spec end
+    local rows={}
+    for _,choice in ipairs(choices) do
+        local slug=choice.slug or nil
+        rows[#rows+1]={text=L(choice.label),checked=slug==current_slug,radio=true,action=function()
+            if menu then UIManager:close(menu) end
+            self:showFavorites(slug)
+        end}
     end
-    local row = {}
-    for _, choice in ipairs(choices) do
-        local selected = choice.slug == current_slug
-        row[#row+1] = {
-            text=L(choice.label) .. (selected and " ✓" or ""),
-            callback=function()
-                UIManager:close(dialog)
-                if menu then UIManager:close(menu) end
-                self:showFavorites(choice.slug)
-            end,
-        }
-        if #row == 2 then rows[#rows+1]=row; row={} end
-    end
-    if #row > 0 then rows[#rows+1]=row end
-    dialog=ButtonDialog:new{title=L("favorites"),buttons=rows}
-    UIManager:show(dialog)
+    Choice.show(L("favorites"),rows)
 end
 
 function LibraryUI:showFavorites(slug)
     local selected_slug=slug
-    local books=self.repo:listFavoriteBooks(selected_slug)
+    local books=self:filtered(self.repo:listFavoriteBooks(selected_slug))
     local title=L("favorites") .. " / " .. self:favoriteLabel(selected_slug)
     local menu
     local function picker()
@@ -1461,7 +1327,7 @@ function LibraryUI:showFavorites(slug)
 end
 
 function LibraryUI:openRandomBook()
-    local books = self.repo:listCatalogBooks(10000, 0)
+    local books = self:catalogBooks()
     if #books == 0 then return end
     -- math.random is fine here: this is a user action, not a reproducible
     -- database operation, and avoids another large correlated SQL projection.
@@ -1470,75 +1336,48 @@ function LibraryUI:openRandomBook()
     self:showBookDetails(book)
 end
 
+function LibraryUI:returnToRoot()
+    local root=self.plugin.library_menu
+    for i=#self.menus,1,-1 do
+        local view=self.menus[i]
+        if view~=root then
+            if UIManager:isWidgetShown(view) then UIManager:close(view) end
+            table.remove(self.menus,i)
+        end
+    end
+    if not root or not UIManager:isWidgetShown(root) then self:showRoot() else self:refreshRoot() end
+end
+
 function LibraryUI:showRoot()
     Debug.log("open library root")
-
+    local function books() return self:catalogBooks() end
     local rows = {
-        {
-            icon = Icons.BOOK,
-            name = L("open_last_book"),
-            callback = function()
-                self.plugin:openLastBook(self.plugin.library_menu)
-            end,
-        },
-        {
-            icon = Icons.BOOK,
-            name = L("all_books"),
-            mandatory_func = function() return tostring(self.repo:countBooks()) end,
-            callback = function() self:showAllBooks() end,
-        },
-        {
-            icon = Icons.USERS,
-            name = L("authors"),
-            mandatory_func = function() return tostring(self.repo:countAuthors()) end,
-            callback = function() self:showAuthors() end,
-        },
-        {
-            icon = Icons.SERIES,
-            name = L("series"),
-            mandatory_func = function() return tostring(self.repo:countSeries()) end,
-            callback = function() self:showSeries() end,
-        },
-        {
-            icon = Icons.TITLES,
-            name = L("titles"),
-            mandatory_func = function() return tostring(self.repo:countBooks()) end,
-            callback = function() self:showTitles() end,
-        },
-        {
-            icon = Icons.FOLDER,
-            name = L("folders"),
-            callback = function() self:showFolders() end,
-        },
-        {
-            icon = Icons.RANDOM,
-            name = L("random_book"),
-            callback = function() self:openRandomBook() end,
-        },
-        {
-            icon = Icons.FILTER,
-            name = L("data_filters"),
-            callback = function() self:showDataFilters() end,
-        },
-        {
-            icon = Icons.SETTINGS,
-            name = L("settings"),
-            callback = function()
-                SettingsUI.show(self.plugin.ui and self.plugin.ui.menu, self.plugin)
-            end,
-        },
-        {
-            icon = Icons.REFRESH,
-            name = L("scan_library"),
-            callback = function() self.plugin:scanLibrary(false) end,
-        },
+        {icon=Icons.FOLDER,outline="folder",name=L("all_books"),
+            mandatory_func=function() return tostring(self:rootSummary().books) end,callback=function() self:showAllBooks() end},
+        {icon=Icons.USERS,outline="folder",name=L("authors"),mandatory_func=function() return tostring(Filters.countKeys(self:rootSummary().authors)) end,
+            callback=function() self:showAuthors() end},
+        {icon=Icons.SERIES,outline="folder",name=L("series"),mandatory_func=function() return tostring(Filters.countKeys(self:rootSummary().series)) end,
+            callback=function() self:showSeries() end},
+        {icon=Icons.TITLES,outline="folder",name=L("titles"),mandatory_func=function() return tostring(Filters.countKeys(self:rootSummary().titles)) end,
+            callback=function() self:showTitles() end},
+        {icon=Icons.FOLDER,outline="folder",name=L("folders"),subtitle=L("folders_hint"),
+            callback=function() self:showFolders() end},
+        {icon=Icons.RANDOM,outline="random",name=L("random_book"),subtitle=L("random_hint"),
+            callback=function() self:openRandomBook() end},
+        {icon=Icons.FILTER,outline="filter",name=L("data_filters"),subtitle=L("filters_hint"),
+            callback=function() self:showDataFilters() end},
+        {icon=Icons.REFRESH,outline="scan",name=L("scan_library"),subtitle=L("scan_hint"),
+            callback=function() self.plugin:scanLibrary(false) end},
     }
 
     local menu
     local items = {}
     for _, row in ipairs(rows) do
         items[#items + 1] = {
-            text = Icons.label(row.icon, row.name),
+            text = row.name,
+            libraryx_icon = row.icon,
+            libraryx_outline = row.outline,
+            libraryx_subtitle = row.subtitle,
             mandatory_func = row.mandatory_func,
             callback = row.callback,
         }
@@ -1548,8 +1387,26 @@ function LibraryUI:showRoot()
         title = L("library"),
         item_table = items,
         libraryx_filemanager_menu = self.plugin.ui and self.plugin.ui.menu,
-        libraryx_top_inset = Screen:scaleBySize(24),
-        enable_search = false,
+        root_view = true,
+        total_count = function() return self:rootSummary().books end,
+        onSearchTap = function()
+            self:showAllBooks()
+            local view=self.menus[#self.menus]
+            if view and view~=menu then view:showSearchDialog() end
+        end,
+        onCloseLibrary = function() Lifecycle.closeAll() end,
+        onRootTap = function() self:returnToRoot() end,
+        onMoreTap = function()
+            require("libraryxpopup").showRows({
+                {outline="book",text=L("open_last_book"),callback=function() self.plugin:openLastBook(menu) end},
+                {outline="scan",text=L("recently_added"),callback=function() self:showScanDateFilter(books()) end},
+                {outline="filter",text=L("data_filters"),callback=function() self:showDataFilters() end},
+                {outline="filter",text=L("clear_filters"),callback=function() self:clearFilters() end},
+                {outline="favorite",text=L("favorites"),callback=function() self:showFavorites() end},
+                {outline="settings",text=L("settings"),callback=function() SettingsUI.show(self.plugin.ui and self.plugin.ui.menu,self.plugin) end},
+            })
+        end,
+        enable_search = true,
         -- When LibraryX is opened from ReaderUI, the current book remains
         -- underneath. A back affordance closes only the library root and
         -- returns directly to the same reading session.
@@ -1557,8 +1414,9 @@ function LibraryUI:showRoot()
         show_more = false,
         footer_label = "",
     }
+    self.plugin.library_ui = self
     self.plugin.library_menu = menu
-    self.menus[#self.menus + 1] = menu
+    self:rememberMenu(menu)
     Lifecycle.track(menu)
     UIManager:show(menu)
 end

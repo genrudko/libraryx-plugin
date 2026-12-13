@@ -48,9 +48,9 @@ assert(main:find('function LibraryX:openLastBook(from_menu)', 1, true))
 assert(main:find('self.ui.document.file == path', 1, true))
 assert(main:find('require("apps/reader/readerui"):showReader(path)', 1, true))
 
-assert(ui:find('name = L("open_last_book")', 1, true),
+assert(ui:find('text=L("open_last_book")', 1, true),
     'LibraryX root must expose Open last book')
-assert(ui:find('self.plugin:openLastBook(self.plugin.library_menu)', 1, true))
+assert(ui:find('self.plugin:openLastBook(menu)', 1, true))
 assert(ui:find('show_back = self.plugin.ui and self.plugin.ui.document ~= nil', 1, true),
     'Reader-opened LibraryX root must expose a back affordance')
 

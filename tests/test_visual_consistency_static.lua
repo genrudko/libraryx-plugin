@@ -11,7 +11,8 @@ local list=slurp("alreaderbooklist.lua")
 assert(list:find("text_font_size = 10",1,true))
 
 local ui=slurp("libraryui.lua")
-assert(ui:find('require("alreadercatalogmenu")',1,true))
+assert(ui:find('require("libraryxsurface")',1,true))
+assert(not ui:find('require("alreadercatalogmenu")',1,true))
 assert(not ui:find("UIManager:show(Menu:new{",1,true))
 assert(ui:find('local genres = Settings.showGenres() and sanitizeCardGenres(b.genres) or ""',1,true))
 

@@ -629,7 +629,7 @@ function LibraryRepo:listCatalogBooks(limit, offset)
         ORDER BY b.id
         LIMIT ? OFFSET ?;
     ]])
-    stmt:reset():bind(limit or 10000, offset or 0)
+    stmt:reset():bind(limit or -1, offset or 0)
     return collect_rows(stmt, function(row)
         return {
             id=tonumber(row[1]), path=row[2], title=row[3], series=row[4],
