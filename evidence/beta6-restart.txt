@@ -1,0 +1,4 @@
+600x800
+PASS all four resized edges, action assignment and opt-in state survive process restart
+1236x1648
+PASS all four resized edges, action assignment and opt-in state survive process restart

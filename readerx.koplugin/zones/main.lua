@@ -120,6 +120,7 @@ function CrossReaderZones:init()
     self.quick_model=dofile(self.path.."/quick_panel_model.lua")
     self.quick_menu=self.quick_model.normalize(G_reader_settings:readSetting("readerx_quick_panel_v3") or G_reader_settings:readSetting("readerx_quick_panel_v2"))
     self.profile = clone_reference(self.zones.ALREADER_REFERENCE)
+    self.sizes=self.zones.normalizeSizes(G_reader_settings:readSetting("readerx_touch_zone_sizes"))
     local saved = G_reader_settings:readSetting("crossreader_zones_profile")
     -- Only known integer actions may be restored from untrusted/stale settings.
     if type(saved) == "table" and type(saved.short) == "table" then
@@ -475,7 +476,11 @@ function CrossReaderZones:_registerEnergyHold()
             if self.hold_zone==0 or not gesture or not gesture.pos then return false end
             local pos=gesture.pos
             local zone=self.zones.zone(pos.x,pos.y,
-                Device.screen:getWidth(),Device.screen:getHeight())
+                Device.screen:getWidth(),Device.screen:getHeight(),self.sizes)
+            if self.readerx and self.readerx.active then
+                local g=self.readerx:geometry()
+                if pos.y<g.header or pos.y>=g.h-g.footer then return false end
+            end
             if zone~=self.hold_zone then return false end
             self._energy_hold_consumed=true
             return self:_dispatch("energy_sync_progress")
@@ -550,11 +555,11 @@ function CrossReaderZones:_handleTap(ges)
         local g=self.readerx:geometry()
         if pos.y<g.header or pos.y>=h-g.footer then return false end
     end
-    local zone=self.zones.zone(pos.x,pos.y,w,h)
+    local zone=self.zones.zone(pos.x,pos.y,w,h,self.sizes)
     if not zone then return false end
     -- No action means an intentionally inert cell, not a native page turn.
     if self.profile.short[zone]==0 then return true end
-    local result=self.zones.resolve(self.profile,pos.x,pos.y,w,h,"short",false)
+    local result=self.zones.resolve(self.profile,pos.x,pos.y,w,h,"short",false,self.sizes)
     return result and self:_dispatch(result.action,pos) or false
 end
 
@@ -647,6 +652,73 @@ function CrossReaderZones:_showActionPicker(index)
     UIManager:show(dialog)
 end
 
+function CrossReaderZones:_setSizes(sizes)
+    if not sizes then return false end
+    self.sizes=self.zones.normalizeSizes(sizes)
+    G_reader_settings:saveSetting("readerx_touch_zone_sizes",self.sizes)
+    G_reader_settings:flush()
+    return true
+end
+function CrossReaderZones:_showZonePreview()
+    local class=dofile(self.path.."/zone_preview.lua")
+    local g=self.readerx and self.readerx.active and self.readerx:geometry()
+    UIManager:show(class:new{
+        model=self.zones,sizes=self.sizes,
+        header=g and g.header or 0,footer=g and g.footer or 0,
+        title=t("Tap zones: actual screen proportions","Зоны касания: пропорции экрана"),
+        hint=t("Tap a zone to assign. Native corner gestures take priority.","Касание зоны — назначение. Углы KOReader приоритетны."),
+        blocked=t("ReaderX bar","Панель ReaderX"),
+        label=function(i) return self:_shortActionName(self.profile.short[i]) end,
+        choose=function(i) self:_showActionPicker(i) end,
+        back=function() self:_showZoneSizes() end,
+    })
+end
+function CrossReaderZones:_showZoneSizes()
+    local dialog
+    local buttons={}
+    local function pct(v)
+        if v==math.floor(v) then return tostring(v).."%" end
+        return string.format("%.1f%%",v)
+    end
+    local function edge(k,label)
+        buttons[#buttons+1]={{text=label..": "..pct(self.sizes[k]),callback=function()
+            UIManager:close(dialog)
+            local max=math.floor(100-self.zones.MIN_CENTER-self.sizes[self.zones.OPPOSITE[k]])
+            local min=self.zones.MIN_EDGE
+            UIManager:show(require("ui/widget/spinwidget"):new{
+                title_text=label,value=math.min(max,math.floor(self.sizes[k]+.5)),
+                value_min=min,value_max=max,value_step=1,value_hold_step=5,precision="%d",unit="%",
+                ok_always_enabled=true,width_factor=.86,
+                info_text=t("Percent of screen. Center at least 10%. Native corner gestures and reader bars retain priority.","Процент экрана. Центр — не менее 10%. Угловые жесты KOReader и панели чтения имеют приоритет."),
+                callback=function(w)
+                    self:_setSizes(self.zones.setSize(self.sizes,k,w.value))
+                    UIManager:nextTick(function() self:_showZoneSizes() end)
+                end,
+                cancel_callback=function() UIManager:nextTick(function() self:_showZoneSizes() end) end,
+            })
+        end}}
+    end
+    edge("left",t("Left column","Левый столбец"))
+    edge("right",t("Right column","Правый столбец"))
+    edge("top",t("Top row","Верхний ряд"))
+    edge("bottom",t("Bottom row","Нижний ряд"))
+    buttons[#buttons+1]={{text=t("Center","Центр")..": "..pct(100-self.sizes.left-self.sizes.right).." × "..pct(100-self.sizes.top-self.sizes.bottom),
+        enabled=false}}
+    buttons[#buttons+1]={{text=t("Show zone diagram","Показать схему зон"),
+        callback=function() UIManager:close(dialog);self:_showZonePreview() end}}
+    buttons[#buttons+1]={{text=t("Equal thirds (reset sizes)","Равные трети (сброс размеров)"),
+        callback=function()
+            UIManager:close(dialog);self:_setSizes(self.zones.DEFAULT_SIZES);self:_showZoneSizes()
+        end}}
+    buttons[#buttons+1]={{text=t("Back to assignments","К назначениям зон"),
+        callback=function() UIManager:close(dialog);self:_showEditor() end}}
+    dialog=ButtonDialog:new{
+        title=t("Tap zone sizes","Размеры зон касания"),
+        width_factor=.95,buttons=buttons,rows_per_page=8,
+    }
+    UIManager:show(dialog)
+end
+
 function CrossReaderZones:_showEditor()
     local dialog
     local buttons = {}
@@ -664,6 +736,10 @@ function CrossReaderZones:_showEditor()
         end
         buttons[#buttons+1] = cells
     end
+    buttons[#buttons+1]={{
+        text=t("Zone sizes and diagram","Размеры зон и схема"),
+        callback=function() UIManager:close(dialog);self:_showZoneSizes() end,
+    }}
     buttons[#buttons+1] = {{
         text = self.enabled and _("Disable touch grid") or _("Enable touch grid"),
         callback = function()

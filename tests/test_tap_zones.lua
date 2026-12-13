@@ -62,3 +62,34 @@ eq(TAP.resolve(own,750,200,900,1200,'short',false).action,'previous_page','user 
 local bad={short={2,2,999,2,2,2,2,2,2}}
 eq(TAP.resolve(bad,750,200,900,1200,'short',false),nil,'unknown action fail closed')
 print('CROSSREADER_TAP_ZONES_PASS focused_checks='..tested..' originalAlReader3x3=true presetSaved=true modalGuard=true')
+local s=TAP.normalizeSizes{left=20,right=40,top=15,bottom=25}
+local xs,ys=TAP.boundaries(1000,1000,s)
+eq(xs[2],200);eq(xs[3],600);eq(ys[2],150);eq(ys[3],750)
+eq(TAP.zone(200,150,1000,1000,s),1)
+eq(TAP.zone(201,151,1000,1000,s),5)
+eq(TAP.zone(600,750,1000,1000,s),5)
+eq(TAP.zone(601,751,1000,1000,s),9)
+for _,size in ipairs{{600,800},{1236,1648},{1648,1236}} do
+    local w,h=size[1],size[2]
+    local x,y=TAP.boundaries(w,h,s)
+    for r=1,3 do for c=1,3 do
+        local px=math.floor((x[c]+x[c+1])/2)
+        local py=math.floor((y[r]+y[r+1])/2)
+        local index=(r-1)*3+c
+        eq(TAP.zone(px,py,w,h,s),index)
+        eq(TAP.resolve(p,px,py,w,h,"short",false,s).zone,index)
+    end end
+end
+eq(TAP.setSize(s,"left",51),nil,"middle minimum")
+eq(TAP.setSize(s,"left",4),nil,"edge minimum")
+eq(TAP.setSize(s,"top",math.huge),nil)
+eq(TAP.setSize(s,"unknown",30),nil)
+eq(TAP.setSize(s,"left",50).left,50)
+eq(TAP.setSize(s,"left",50).right,40)
+eq(s.left,20,"no mutation")
+local corrupt=TAP.normalizeSizes{left=80,right=80,top=15,bottom=0/0}
+eq(corrupt.left,100/3)
+eq(corrupt.right,100/3)
+eq(corrupt.top,15)
+eq(corrupt.bottom,100/3)
+print("ReaderX custom zone sizes PASS, total checks="..tested)

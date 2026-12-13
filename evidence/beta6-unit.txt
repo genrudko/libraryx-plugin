@@ -1,0 +1,9 @@
+ReaderX layout: PASS
+ReaderX independent spacing: PASS
+ReaderX real chapter boundaries: PASS
+CROSSREADER_GUI_STYLE_PROFILES_PASS checks=64 cssSafe=true fb2Epub=true noPageParity=true
+CROSSREADER_NAMED_STYLE_LIBRARY_PASS checks=47 unicodeNames=true explicitOverwrite=true safeCss=true immutable=true
+CROSSREADER_QUICK_MENU_MODEL_PASS checks=56 configurableRows=true bounded=true safeActions=true persistenceSchema=1
+CROSSREADER_TAP_ZONES_PASS focused_checks=112 originalAlReader3x3=true presetSaved=true modalGuard=true
+ReaderX custom zone sizes PASS, total checks=185
+ReaderX customizable model, v2 migration, row edits, geometry and icon assets PASS

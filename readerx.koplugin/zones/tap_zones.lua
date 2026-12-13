@@ -41,16 +41,55 @@ local function valid_dimension(value)
     return type(value) == "number" and value == value and value > 0 and value < math.huge
 end
 
--- Source parity: row (1, 4, 7) based on y, then columns based on x.
-function M.zone(x, y, width, height)
+-- Four independent edge sizes in percent. Keep a usable center strip.
+-- The exact one-third default preserves the original boundary rule.
+M.DEFAULT_SIZES={left=100/3,right=100/3,top=100/3,bottom=100/3}
+M.MIN_EDGE=5
+M.MIN_CENTER=10
+M.OPPOSITE={left="right",right="left",top="bottom",bottom="top"}
+function M.normalizeSizes(s)
+    s=type(s)=="table" and s or {}
+    local r={}
+    for k,d in pairs(M.DEFAULT_SIZES) do
+        local v=s[k]
+        r[k]=type(v)=="number" and v==v and v>=M.MIN_EDGE and v<=100-M.MIN_EDGE-M.MIN_CENTER and v or d
+    end
+    for _,pair in ipairs{{"left","right"},{"top","bottom"}} do
+        local a,b=pair[1],pair[2]
+        if r[a]+r[b]>100-M.MIN_CENTER then
+            r[a],r[b]=M.DEFAULT_SIZES[a],M.DEFAULT_SIZES[b]
+        end
+    end
+    return r
+end
+function M.setSize(s,key,value)
+    local opposite=M.OPPOSITE[key]
+    if not opposite or type(value)~="number" or value~=value then return nil end
+    local r=M.normalizeSizes(s)
+    if value<M.MIN_EDGE or value>100-M.MIN_CENTER-r[opposite] then return nil end
+    r[key]=value
+    return r
+end
+function M.boundaries(w,h,s)
+    local r=M.normalizeSizes(s)
+    -- Avoid floating-point drift at the historical exact thirds.
+    local function first(n,v)
+        return v==100/3 and n/3 or n*v/100
+    end
+    local function last(n,v)
+        return v==100/3 and n*2/3 or n*(100-v)/100
+    end
+    return {0,first(w,r.left),last(w,r.right),w},
+           {0,first(h,r.top),last(h,r.bottom),h}
+end
+function M.zone(x,y,width,height,sizes)
     if not (valid_dimension(width) and valid_dimension(height)) then return nil end
-    if not (type(x) == "number" and type(y) == "number") then return nil end
-    if x ~= x or y ~= y or x < 0 or y < 0 or x >= width or y >= height then return nil end
-    local result = y > height / 3 and 4 or 1
-    if y > height * 2 / 3 then result = result + 3 end
-    if x > width / 3 then result = result + 1 end
-    if x > width * 2 / 3 then result = result + 1 end
-    return result
+    if not (type(x)=="number" and type(y)=="number") then return nil end
+    if x~=x or y~=y or x<0 or y<0 or x>=width or y>=height then return nil end
+    local xs,ys=M.boundaries(width,height,sizes)
+    local col=x>xs[3] and 3 or x>xs[2] and 2 or 1
+    local row=y>ys[3] and 3 or y>ys[2] and 2 or 1
+    return (row-1)*3+col
 end
 
 local function action(raw_id)
@@ -62,9 +101,9 @@ end
 
 -- Does not consume events in UI chrome or when modal focus is active.
 -- Bars must be dispatched by their own, higher-priority controllers.
-function M.resolve(profile, x, y, width, height, kind, modal_active)
+function M.resolve(profile, x, y, width, height, kind, modal_active, sizes)
     if modal_active then return nil end
-    local zone = M.zone(x, y, width, height)
+    local zone = M.zone(x, y, width, height, sizes)
     if not zone or type(profile) ~= "table" then return nil end
     local entries = (kind == "long") and profile.long or (kind == "short" and profile.short or nil)
     if type(entries) ~= "table" then return nil end

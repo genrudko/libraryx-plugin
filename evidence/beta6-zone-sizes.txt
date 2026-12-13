@@ -1,0 +1,36 @@
+600x800
+PASS resized zone 1 
+PASS resized zone 2 
+PASS resized zone 3 
+PASS resized zone 4 
+PASS resized zone 5 
+PASS resized zone 6 
+PASS resized zone 7 
+PASS resized zone 8 
+PASS resized zone 9 
+PASS changed boundary differs from equal thirds 
+PASS new middle zone opens quick panel 
+PASS real numeric dialog updates one edge without changing others 
+PASS actual-size schematic and reserved bars 
+PASS tapping preview selects correct resized zone without paging 
+PASS reset restores exact original thirds 
+PASS asymmetric sizes persisted, independent action profile retained 
+PASS TOTAL 16
+1236x1648
+PASS resized zone 1 
+PASS resized zone 2 
+PASS resized zone 3 
+PASS resized zone 4 
+PASS resized zone 5 
+PASS resized zone 6 
+PASS resized zone 7 
+PASS resized zone 8 
+PASS resized zone 9 
+PASS changed boundary differs from equal thirds 
+PASS new middle zone opens quick panel 
+PASS real numeric dialog updates one edge without changing others 
+PASS actual-size schematic and reserved bars 
+PASS tapping preview selects correct resized zone without paging 
+PASS reset restores exact original thirds 
+PASS asymmetric sizes persisted, independent action profile retained 
+PASS TOTAL 16
