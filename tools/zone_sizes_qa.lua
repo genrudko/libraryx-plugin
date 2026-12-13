@@ -103,7 +103,7 @@ return function(plugin,base)
  later(.8,function()
   if top()~=r then UI:close(top()) end
   assert(z:ensurePriority())
-  z.enabled=true;z:_setSizes(size)
+  z.enabled=true;z:ensurePriority();z:_setSizes(size)
   G_reader_settings:saveSetting("page_turns_disable_tap",true)
   r:handleEvent(Event:new("GotoPage",10))
   later(.3,checkCells)

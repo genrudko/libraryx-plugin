@@ -1,0 +1,26 @@
+600x800
+PASS native re-registration retains grid priority
+PASS late legacy map cannot replace ReaderX controller
+PASS middle-column boundary sample 1 y=174
+PASS middle-column boundary sample 2 y=178
+PASS middle-column boundary sample 3 y=574
+PASS middle-column boundary sample 4 y=578
+PASS middle-column boundary sample 5 y=765
+PASS full-screen diagnostic coordinates and reserved ruler match
+PASS quick panel invokes native 180 rotation without changing reading position
+PASS second 180 rotation returns to original orientation
+PASS disabled grid restores exact native dispatch order
+PASS TOTAL 11
+1236x1648
+PASS native re-registration retains grid priority
+PASS late legacy map cannot replace ReaderX controller
+PASS middle-column boundary sample 1 y=360
+PASS middle-column boundary sample 2 y=364
+PASS middle-column boundary sample 3 y=1184
+PASS middle-column boundary sample 4 y=1188
+PASS middle-column boundary sample 5 y=1578
+PASS full-screen diagnostic coordinates and reserved ruler match
+PASS quick panel invokes native 180 rotation without changing reading position
+PASS second 180 rotation returns to original orientation
+PASS disabled grid restores exact native dispatch order
+PASS TOTAL 11

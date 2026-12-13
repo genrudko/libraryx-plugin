@@ -74,6 +74,7 @@ QUICK_LABELS.next_chapter={'Next chapter','Следующая глава'}
 QUICK_LABELS.recent_books={'Recent books','Последние книги'}
 QUICK_LABELS.rotate_left={'Rotate left','Повернуть влево'}
 QUICK_LABELS.rotate_right={'Rotate right','Повернуть вправо'}
+QUICK_LABELS.rotate_180={"Rotate 180°","Повернуть на 180°"}
 QUICK_LABELS.night_mode={'Day/night','День/ночь'}
 QUICK_LABELS.none={'No action','Нет действия'}
 local EXTRA={
@@ -142,6 +143,7 @@ function CrossReaderZones:init()
 end
 
 function CrossReaderZones:_save()
+    if self._registered then self:ensurePriority() end
     G_reader_settings:saveSetting("crossreader_zones_profile", self.profile)
     G_reader_settings:saveSetting("crossreader_zones_enabled", self.enabled)
     G_reader_settings:flush()
@@ -203,6 +205,7 @@ function CrossReaderZones:_quickAvailable(action)
     if action=="wifi_toggle" then return Device:hasWifiToggle() end
     if action=="font_bigger" or action=="font_smaller" then return self.ui.rolling~=nil and self.ui.font~=nil end
     if action=="visual_styles" then return self.readerx and self.readerx.styles~=nil end
+    if action=="energy_sync_progress" and self.readerx and self.readerx.sync_bridge then return self.readerx:canEnergySync() end
     if action=="sync_settings" or action=="backup_settings" or action=="energy_sync_progress" then
         local sync=self.ui.crossreadersync
         return sync~=nil and type(sync[action=="energy_sync_progress" and "_energy_sync_now" or "_openControlCenter"])=="function"
@@ -367,6 +370,7 @@ function CrossReaderZones:_dispatch(action,pos)
     if action=="recent_books" then return self:_event("ShowHist") end
     if action=="rotate_left" then return self:_event("IterateRotation",true) end
     if action=="rotate_right" then return self:_event("IterateRotation",false) end
+    if action=="rotate_180" then return self:_event("InvertRotation") end
     if action=="night_mode" then return self:_event("ToggleNightMode") end
     if action == "sync_settings" or action == "backup_settings" then
         local sync=self.ui and self.ui.crossreadersync
@@ -382,6 +386,7 @@ function CrossReaderZones:_dispatch(action,pos)
         return true
     end
     if action == "energy_sync_progress" then
+        if self.readerx and self.readerx.sync_bridge then return self.readerx:energySync() end
         local sync=self.ui and self.ui.crossreadersync
         if sync and type(sync._energy_sync_now)=='function' then
             sync:_energy_sync_now()
@@ -555,66 +560,94 @@ function CrossReaderZones:_handleTap(ges)
     local pos=ges and ges.pos
     if not pos or not pos.x or not pos.y then return false end
     local w,h=Device.screen:getWidth(),Device.screen:getHeight()
-    if self.readerx and self.readerx.active then
-        local g=self.readerx:geometry()
-        if pos.y<g.header or pos.y>=h-g.footer then return false end
-    end
     local zone=self.zones.zone(pos.x,pos.y,w,h,self.sizes)
     if not zone then return false end
-    -- No action means an intentionally inert cell, not a native page turn.
-    if self.profile.short[zone]==0 then return true end
+    -- The footer's own exact hit area is handled at higher priority.
+    -- Header, margins and blank space must not leak to native page turns.
     local result=self.zones.resolve(self.profile,pos.x,pos.y,w,h,"short",false,self.sizes)
-    return result and self:_dispatch(result.action,pos) or false
+    if result then self:_dispatch(result.action,pos) end
+    -- Even an unavailable action must not accidentally turn a page.
+    return true
 end
 
+local HIGHER={
+    inertial_scrolling_tap=true,tap_link=true,readerhighlight_tap_select_mode=true,
+    readerhighlight_tap=true,readerx_footer_tap=true,readerfooter_tap=true,
+}
+local GRID_ID="crossreader_tap_map"
 function CrossReaderZones:ensurePriority()
     local ui=self.ui
-    local graph=ui.touch_zone_dg
-    local id="crossreader_tap_map"
-    if not self._registered or not ui._zones or not ui._zones[id] then return false end
-    local higher={"inertial_scrolling_tap","tap_link","readerhighlight_tap_select_mode",
-        "readerhighlight_tap","readerx_footer_tap","readerfooter_tap"}
-    -- Dependencies are per live ReaderUI, not changes to global classes.
-    -- The documented registerTouchZones API only expresses lower-priority
-    -- zones; use its own graph to express the corresponding upper boundary.
-    if graph and graph.addNodeDep and graph.serialize then
-        for _,name in ipairs(higher) do
-            if ui._zones[name] then graph:addNodeDep(id,name) end
+    local own=ui._zones and ui._zones[GRID_ID]
+    if not self._registered or not own or not self._handler then self._priority_ok=false;return false end
+    own.handler=self._handler
+    own.def.handler=self._handler
+    -- Rebuild from the native graph on every registration or toggle.
+    -- The enabled grid owns ordinary single taps, including native
+    -- corner shortcuts. Links, highlights, and footer controls remain.
+    local list={}
+    if ui.touch_zone_dg and ui.touch_zone_dg.serialize then
+        for _,id in ipairs(ui.touch_zone_dg:serialize()) do
+            if ui._zones[id] then list[#list+1]=ui._zones[id] end
         end
-        local ordered={}
-        for _,name in ipairs(graph:serialize()) do
-            if ui._zones[name] then ordered[#ordered+1]=ui._zones[name] end
+    else list=ui._ordered_touch_zones or {} end
+    if not self.enabled then
+        ui._ordered_touch_zones=list
+        self._priority_ok=true
+        return true
+    end
+    local before,after={},{}
+    local found=false
+    for _,zone in ipairs(list) do
+        local id=zone.def.id
+        if id==GRID_ID then found=true
+        elseif zone.def.ges~="tap" or HIGHER[id] then before[#before+1]=zone
+        else after[#after+1]=zone end
+    end
+    if not found then self._priority_ok=false;return false end
+    before[#before+1]=own
+    for _,zone in ipairs(after) do before[#before+1]=zone end
+    ui._ordered_touch_zones=before
+    self._priority_ok=true
+    return true
+end
+function CrossReaderZones:_watchRegistrations()
+    if self._registration_wrappers then return end
+    local me,ui=self,self.ui
+    self._registration_wrappers={}
+    for _,name in ipairs{"registerTouchZones","unRegisterTouchZones"} do
+        local original=ui[name]
+        if type(original)=="function" then
+            local raw=rawget(ui,name)
+            local wrapper=function(owner,...)
+                local a,b,c=original(owner,...)
+                if me._registered then me:ensurePriority() end
+                return a,b,c
+            end
+            self._registration_wrappers[name]={raw=raw,wrapper=wrapper}
+            ui[name]=wrapper
         end
-        ui._ordered_touch_zones=ordered
     end
-    local positions={}
-    for i,zone in ipairs(ui._ordered_touch_zones or {}) do positions[zone.def.id]=i end
-    local ours=positions[id]
-    local ok=ours~=nil
-    for _,name in ipairs(higher) do
-        if positions[name] and (not ours or positions[name]>=ours) then ok=false end
+end
+function CrossReaderZones:close()
+    self._registered=false
+    self._priority_ok=false
+    for name,p in pairs(self._registration_wrappers or {}) do
+        if self.ui[name]==p.wrapper then self.ui[name]=p.raw end
     end
-    for _,name in ipairs(OVERRIDES) do
-        if positions[name] and (not ours or positions[name]<=ours) then ok=false end
-    end
-    self._priority_ok=ok
-    if not ok then
-        -- Do not erase the user's saved enable flag on incompatible host order.
-        logger.warn("ReaderX tap grid: incompatible gesture priority; using native controls")
-    end
-    return ok
+    self._registration_wrappers=nil
 end
 function CrossReaderZones:onReaderReady()
     if not Device:isTouchDevice() then return end
     self:_registerEnergyHold()
     if not self._registered then
+        self._handler=function(ges) return self:_handleTap(ges) end
         self.ui:registerTouchZones({{
-            id="crossreader_tap_map",ges="tap",
+            id=GRID_ID,ges="tap",
             screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=1},
-            overrides=OVERRIDES,
-            handler=function(ges) return self:_handleTap(ges) end,
+            handler=self._handler,
         }})
         self._registered=true
+        self:_watchRegistrations()
     end
     self:ensurePriority()
     logger.info("ReaderX touch grid; enabled="..tostring(self.enabled).."; priority="..tostring(self._priority_ok))
@@ -663,14 +696,15 @@ function CrossReaderZones:_setSizes(sizes)
     G_reader_settings:flush()
     return true
 end
-function CrossReaderZones:_showZonePreview()
+function CrossReaderZones:_showZonePreview(test)
     local class=dofile(self.path.."/zone_preview.lua")
     local g=self.readerx and self.readerx.active and self.readerx:geometry()
     UIManager:show(class:new{
         model=self.zones,sizes=self.sizes,
-        header=g and g.header or 0,footer=g and g.footer or 0,
+        header=0,footer=g and g.footer_content or 0,bottom_edge=g and g.bottom_edge or 0,test=test,
         title=t("Tap zones: actual screen proportions","Зоны касания: пропорции экрана"),
-        hint=t("Tap a zone to assign. Native corner gestures take priority.","Касание зоны — назначение. Углы KOReader приоритетны."),
+        hint=test and t("Tap to test. Hold to exit.","Тап — проверка. Удержание — выход.") or t("Tap a zone to assign. Links and footer controls retain priority.","Касание зоны — назначение. Ссылки и нижняя панель приоритетны."),
+        action_name=function(i) return self:_actionName(self.profile.short[i]) end,
         blocked=t("ReaderX bar","Панель ReaderX"),
         label=function(i) return self:_shortActionName(self.profile.short[i]) end,
         choose=function(i) self:_showActionPicker(i) end,
@@ -693,7 +727,7 @@ function CrossReaderZones:_showZoneSizes()
                 title_text=label,value=math.min(max,math.floor(self.sizes[k]+.5)),
                 value_min=min,value_max=max,value_step=1,value_hold_step=5,precision="%d",unit="%",
                 ok_always_enabled=true,width_factor=.86,
-                info_text=t("Percent of screen. Center at least 10%. Native corner gestures and reader bars retain priority.","Процент экрана. Центр — не менее 10%. Угловые жесты KOReader и панели чтения имеют приоритет."),
+                info_text=t("Percent of screen. Center at least 10%. Links and footer controls retain priority.","Процент экрана. Центр — не менее 10%. Ссылки и нижняя панель имеют приоритет."),
                 callback=function(w)
                     self:_setSizes(self.zones.setSize(self.sizes,k,w.value))
                     UIManager:nextTick(function() self:_showZoneSizes() end)
@@ -710,6 +744,8 @@ function CrossReaderZones:_showZoneSizes()
         enabled=false}}
     buttons[#buttons+1]={{text=t("Show zone diagram","Показать схему зон"),
         callback=function() UIManager:close(dialog);self:_showZonePreview() end}}
+    buttons[#buttons+1]={{text=t("Test taps full screen","Проверить тапы на весь экран"),
+        callback=function() UIManager:close(dialog);self:_showZonePreview(true) end}}
     buttons[#buttons+1]={{text=t("Equal thirds (reset sizes)","Равные трети (сброс размеров)"),
         callback=function()
             UIManager:close(dialog);self:_setSizes(self.zones.DEFAULT_SIZES);self:_showZoneSizes()

@@ -47,7 +47,7 @@ return function(plugin,base)
   out("enabled at load",zones.enabled,"native disable",G_reader_settings:isTrue("page_turns_disable_tap"))
   for i,z in ipairs(ui._ordered_touch_zones) do if z.def.ges=="tap" then out("order",i,z.def.id) end end
   G_reader_settings:delSetting("page_turns_disable_tap")
-  zones.enabled=true;for i=1,9 do zones.profile.short[i]=1 end
+  zones.enabled=true;zones:ensurePriority();for i=1,9 do zones.profile.short[i]=1 end
   ui:handleEvent(Event:new("GotoPage",10))
   later(.4,test)
  end)

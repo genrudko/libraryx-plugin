@@ -11,6 +11,7 @@ local Text=require("ui/widget/textwidget")
 local Event=require("ui/event")
 local Layout=require("readerxlayout")
 local Sync=require("readerxsync")
+local SyncControl=require("readerxsynccontrol")
 local Network=require("ui/network/manager")
 local Image=require("ui/widget/imagewidget")
 local logger=require("logger")
@@ -30,6 +31,16 @@ function R:init()
     self.texts={};self.status_images={};self.patches={}
     self.show_wifi=setting("show_wifi",true)
     self.show_sync=setting("show_sync",true)
+    local interval=tonumber(setting("sync_interval",0)) or 0
+    self.sync_interval=interval==interval and math.max(0,math.min(120,math.floor(interval))) or 0
+    self.sync_control=SyncControl.new{reader=self,device=Device,network=Network,ui=UI,
+        notify=function(ok,success,total,reason)
+            local msg
+            if ok then msg=l("Позиция отправлена. Wi-Fi выключается.","Position sent. Turning Wi-Fi off.")
+            elseif reason=="network" then msg=l("Не удалось подключиться к сети. Позиция не отправлена.","Connection failed. Position not sent.")
+            else msg=l("Отправка не подтверждена: ","Push not confirmed: ")..tostring(success).."/"..tostring(total) end
+            UI:show(require("ui/widget/infomessage"):new{text=msg,timeout=4})
+        end}
     self.enabled=setting("enabled",true)
     self.scale=tonumber(setting("scale",100)) or 100
     self.scale=math.max(80,math.min(130,self.scale))
@@ -154,7 +165,20 @@ function R:attachSync()
     end
 end
 function R:detachSync()
+    if self.sync_control then self.sync_control:stop("closed") end
     if self.sync_bridge then self.sync_bridge:close();self.sync_bridge=nil end
+end
+function R:canEnergySync()
+    return self.sync_control and self.sync_control:canEnergy()
+end
+function R:energySync()
+    return self.sync_control and self.sync_control:energyPush()
+end
+function R:setSyncInterval(minutes)
+    self.sync_interval=math.max(0,math.min(120,math.floor(tonumber(minutes) or 0)))
+    save("sync_interval",self.sync_interval)
+    self.sync_control:baseline()
+    self.sync_control:arm()
 end
 function R:onNetworkConnected() self:statusRefresh() end
 R.onNetworkDisconnected=R.onNetworkConnected
@@ -276,7 +300,7 @@ function R:activate()
     self:patch(f,"TapFooter",function()
         return function(_,ges)
             local g=me:geometry();local p=ges and ges.pos
-            if not p or p.y<g.h-g.footer then return false end
+            if not p or p.y<g.h-g.footer or p.y>=g.h-g.bottom_edge then return false end
             if p.y<=g.h-g.footer+g.text_y then
                 local ratio=Layout.progress((p.x-g.margin)/(g.w-2*g.margin))
                 me.ui:handleEvent(Event:new("GotoPercent",ratio*100))
@@ -289,7 +313,7 @@ function R:activate()
     self:patch(f,"onHoldFooter",function()
         return function(_,ges)
             local g=me:geometry();local p=ges and ges.pos
-            if not p or p.y<g.h-g.footer then return false end
+            if not p or p.y<g.h-g.footer or p.y>=g.h-g.bottom_edge then return false end
             me.ui:handleEvent(Event:new("ShowSkimtoDialog"));return true
         end
     end)
@@ -372,12 +396,11 @@ function R:setupExtras()
         local ok,mod=pcall(build,"styles")
         if ok then self.styles=mod;mod:onReaderReady() else logger.warn("ReaderX styles unavailable",mod) end
     end
-    if self.ui.crossreaderzones then
-        self.zones=self.ui.crossreaderzones;self.legacy_zones=true
-    else
-        local ok,mod=pcall(build,"zones")
-        if ok then self.zones=mod;mod:onReaderReady() else logger.warn("ReaderX zones unavailable",mod) end
-    end
+    -- Prefer the integrated tap controller even if an old CrossReader
+    -- zones plugin remains installed. It shares the saved profile and
+    -- the same registration id; the live map is replaced, not duplicated.
+    local ok,mod=pcall(build,"zones")
+    if ok then self.zones=mod;mod:onReaderReady() else logger.warn("ReaderX zones unavailable",mod) end
     self.ui.menu.tab_item_table=nil
 end
 function R:onReaderReady()
@@ -385,6 +408,11 @@ function R:onReaderReady()
     self:sync()
     self:setupExtras()
     UI:nextTick(function()
+        if not self.closed then
+            self:attachSync()
+            self.sync_control:baseline()
+            self.sync_control:arm()
+        end
         if not self.closed and self.zones and not self.legacy_zones then self.zones:ensurePriority() end
     end)
 end
@@ -401,10 +429,12 @@ function R:onTocReset() self.chapter_data=nil;self.chapter_marker_cache=nil end
 function R:onDocumentRerendered() self.chapter_data=nil;self.chapter_marker_cache=nil end
 function R:onSuspend()
     self.suspended=true
+    self.sync_control:stop("suspend")
     if self.clock_job then UI:unschedule(self.clock_job) end
 end
 function R:onResume()
     self.suspended=false
+    self.sync_control:arm()
     if Device:hasWifiToggle() then pcall(Network.queryNetworkState,Network) end
     if self.active and not Device.screen_saver_mode then self:refresh(false);self:scheduleClock() end
 end
@@ -414,11 +444,12 @@ function R:onOutOfScreenSaver()
     end)
 end
 function R:onCloseDocument()
+    if self.zones and self.zones.close then self.zones:close() end
     self:detachSync()
     if self.styles and not self.legacy_styles then self.styles:onCloseDocument() end
     self:deactivate(false)
 end
-function R:onCloseWidget() self.closed=true;self:detachSync();self:deactivate(false);self:freeText() end
+function R:onCloseWidget() self.closed=true;if self.zones and self.zones.close then self.zones:close() end;self:detachSync();self:deactivate(false);self:freeText() end
 function R:setSpacing(key,value)
     self.spacing[key]=Layout.offset(value,nil)
     if self.spacing[key]==nil then
@@ -474,6 +505,19 @@ function R:addToMainMenu(items)
             callback=function() me.show_wifi=not me.show_wifi;save("show_wifi",me.show_wifi);me:refresh(true) end},
         {text=l("Индикатор Deluxe-Sync","Deluxe-Sync indicator"),checked_func=function() return me.show_sync end,
             callback=function() me.show_sync=not me.show_sync;save("show_sync",me.show_sync);me:refresh(true) end},
+        {text_func=function()
+            return l("Периодическая отправка позиции: ","Periodic progress push: ")..
+                (me.sync_interval>0 and tostring(me.sync_interval)..l(" мин"," min") or l("выкл.","off"))
+        end,callback=function()
+            UI:show(require("ui/widget/spinwidget"):new{
+                title_text=l("Интервал отправки позиции","Progress push interval"),
+                value=me.sync_interval,value_min=0,value_max=120,value_step=1,value_hold_step=5,
+                unit=l("мин","min"),precision="%d",ok_always_enabled=true,
+                info_text=l("0 — выключено. Требуется автосинхронизация Deluxe-Sync. Только при изменении позиции и доступной сети; Wi-Fi не включается автоматически.",
+                    "0 disables. Deluxe-Sync Auto-Sync required. Sends only changed progress while online; never enables Wi-Fi."),
+                callback=function(w) me:setSyncInterval(w.value) end,
+            })
+        end},
         {text=l("Расшифровка статуса синхронизации","Sync status legend"),callback=function()
             UI:show(require("ui/widget/infomessage"):new{text=l(
                 "✓ — текущая позиция отправлена всем включённым серверам.\n↑ — позиция изменилась после отправки.\n↓ — удалённая позиция получена, но не обязательно принята.\nКруговые стрелки — обмен идёт.\nЧасы — запись в очереди.\n! — ошибка.\nПоловина круга — разные результаты серверов.\nПунктирная стрелка — сервер не вернул позицию.\nКруг с чертой — результат неизвестен в этом сеансе.\nСтатус не подтверждает, что другое устройство уже получило позицию.",
@@ -493,8 +537,8 @@ function R:addToMainMenu(items)
         menu[#menu+1]={text=l("Настройка быстрой панели","Edit quick actions"),callback=function() me.zones:_showQuickMenuEditor() end}
     end
     menu[#menu+1]={text=l("О плагине","About"),callback=function()
-        UI:show(require("ui/widget/infomessage"):new{text=l("ReaderX 1.0 beta.7\nКолонтитулы, оформление текста, профили, типографика, зоны касания и быстрая панель.\nPDF и непрерывная прокрутка сохраняют штатные колонтитулы.",
-            "ReaderX 1.0 beta.7\nReading layout, styles, profiles, typography, tap zones and quick actions.\nPDF and continuous scroll retain native header and footer.")})
+        UI:show(require("ui/widget/infomessage"):new{text=l("ReaderX 1.0 beta.8\nКолонтитулы, оформление текста, профили, типографика, зоны касания и быстрая панель.\nPDF и непрерывная прокрутка сохраняют штатные колонтитулы.",
+            "ReaderX 1.0 beta.8\nReading layout, styles, profiles, typography, tap zones and quick actions.\nPDF and continuous scroll retain native header and footer.")})
     end}
     items.readerx={text="ReaderX",sorting_hint="tools",sub_item_table=menu}
 end

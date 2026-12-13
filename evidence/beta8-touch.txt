@@ -1,0 +1,34 @@
+600x800
+PASS zone 1 native tap-to-turn off 10 11
+PASS zone 2 native tap-to-turn off 11 12
+PASS zone 3 native tap-to-turn off 12 13
+PASS zone 4 native tap-to-turn off 13 14
+PASS zone 5 native tap-to-turn off 14 15
+PASS zone 6 native tap-to-turn off 15 16
+PASS zone 7 native tap-to-turn off 16 17
+PASS zone 8 native tap-to-turn off 17 18
+PASS zone 9 native tap-to-turn off 18 19
+PASS no-action cell consumes tap with native tap-to-turn on
+PASS middle-center quick panel with native tap-to-turn off
+PASS ruler takes priority over grid
+PASS actual TOC boundaries 31 pages 372
+PASS nonuniform intervals 6 32
+PASS chapter map rebuilt after pagination change 372 450
+PASS TOTAL 15
+1236x1648
+PASS zone 1 native tap-to-turn off 10 11
+PASS zone 2 native tap-to-turn off 11 12
+PASS zone 3 native tap-to-turn off 12 13
+PASS zone 4 native tap-to-turn off 13 14
+PASS zone 5 native tap-to-turn off 14 15
+PASS zone 6 native tap-to-turn off 15 16
+PASS zone 7 native tap-to-turn off 16 17
+PASS zone 8 native tap-to-turn off 17 18
+PASS zone 9 native tap-to-turn off 18 19
+PASS no-action cell consumes tap with native tap-to-turn on
+PASS middle-center quick panel with native tap-to-turn off
+PASS ruler takes priority over grid
+PASS actual TOC boundaries 31 pages 387
+PASS nonuniform intervals 12 66
+PASS chapter map rebuilt after pagination change 387 451
+PASS TOTAL 15

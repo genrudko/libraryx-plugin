@@ -97,7 +97,7 @@ return function(plugin,base)
   local top=UI:getTopmostVisibleWidget()
   if top~=ui then UI:close(top) end
   assert(zones._priority_ok and zones:ensurePriority(),"gesture priority failed")
-  zones.enabled=true;for j=1,9 do zones.profile.short[j]=1 end
+  zones.enabled=true;zones:ensurePriority();for j=1,9 do zones.profile.short[j]=1 end
   G_reader_settings:saveSetting("page_turns_disable_tap",true)
   ui:handleEvent(Event:new("GotoPage",10))
   later(.4,all)

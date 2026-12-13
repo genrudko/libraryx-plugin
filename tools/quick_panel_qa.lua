@@ -15,7 +15,7 @@ return function(plugin,base)
  local function finish() f:write("PASS TOTAL ",n,"\n");f:close();UI:quit(0) end
  later(.8,function()
   local top=UI:getTopmostVisibleWidget();if top~=ui then UI:close(top) end
-  zones.enabled=true;zones.profile.short[2]=16;zones.profile.short[5]=16
+  zones.enabled=true;zones:ensurePriority();zones.profile.short[2]=16;zones.profile.short[5]=16
   zones:_setQuickMenu(zones.quick_model.default())
   local w,h=Screen:getWidth(),Screen:getHeight()
   tap(math.floor(w/2),math.floor(h/6))

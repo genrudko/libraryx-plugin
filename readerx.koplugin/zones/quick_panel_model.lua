@@ -1,7 +1,7 @@
 -- Flexible rows, retained empty positions, explicit edits only.
 local M={MAX_ROWS=5,MAX_COLUMNS=6}
 M.actions={
- "previous_chapter","next_chapter","recent_books","rotate_left","rotate_right",
+ "previous_chapter","next_chapter","recent_books","rotate_left","rotate_right","rotate_180",
  "previous_page","next_page","table_of_contents","bookmarks","library",
  "reading_settings","book_status","visual_styles","main_menu","history_back","history_forward",
  "bookmark_toggle","bookmark_previous","bookmark_next","text_search","go_to_page",

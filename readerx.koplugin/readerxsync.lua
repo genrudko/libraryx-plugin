@@ -1,6 +1,6 @@
--- Passive, instance-local observer for Deluxe-Sync 0.2.0.7.
--- It does not send requests, inspect credentials, change callbacks' results,
--- select positions, modify queue data or save any sync state to disk.
+-- Instance-local observer and explicit push completion for Deluxe-Sync 0.2.0.7.
+-- All transfers, payloads, authentication, retries and queue policy belong
+-- to Deluxe-Sync. ReaderX never constructs a second protocol client.
 local M={}
 local Bridge={}
 Bridge.__index=Bridge
@@ -65,6 +65,12 @@ function Bridge:finish(t,ok,status,body)
     if not prev or t.id>=prev.id then
         self.last[t.server]={id=t.id,state=result,progress=t.progress,document=t.document}
     end
+    if t.kind=="push" and result=="sent" then
+        local sent=self.sent[t.server]
+        if not sent or t.id>=sent.id then
+            self.sent[t.server]={id=t.id,state=result,progress=t.progress,document=t.document}
+        end
+    end
     self:changed()
 end
 function Bridge:wrapClient(client,server)
@@ -82,14 +88,69 @@ function Bridge:wrapClient(client,server)
                 local progress=push and type(value)=="table" and value.progress or nil
                 local good,token=pcall(me.start,me,server,doc,push and "push" or "pull",progress)
                 if not good or not token then return original(c,username,userkey,value,callback,...) end
+                local op=push and me.capture or nil
+                if op and op.expected[server.id] then op.pending=op.pending+1
+                else op=nil end
                 return original(c,username,userkey,value,function(ok,status,body,...)
                     pcall(me.finish,me,token,ok,status,body)
-                    return callback(ok,status,body,...)
+                    if not op or op.finished then return callback(ok,status,body,...) end
+                    -- The native callback may start a metadata-free retry.
+                    -- Attribute that retry to the same operation before testing completion.
+                    local prior=me.capture
+                    me.capture=op
+                    local good,result=pcall(callback,ok,status,body,...)
+                    me.capture=prior
+                    op.results[server.id]=good and ok and (status==200 or status==202) and true or false
+                    -- Synchronous nested fallback may already have succeeded.
+                    if op.successes[server.id] then op.results[server.id]=true end
+                    if op.results[server.id] then op.successes[server.id]=true end
+                    op.pending=op.pending-1
+                    me:completePush(op)
+                    if not good then error(result,0) end
+                    return result
                 end,...)
             end
         end
     end
     return client
+end
+function Bridge:allSent(progress)
+    local servers=call(self.owner.store,"getEnabledServers") or {}
+    if progress==nil or #servers==0 then return false end
+    for _,server in ipairs(servers) do
+        local sent=self.sent[server.id]
+        if not sent or not self:matches(server,sent.document) or tostring(sent.progress)~=tostring(progress) then return false end
+    end
+    return true
+end
+function Bridge:isBusy()
+    self:state() -- expire stale passive observations
+    return self.operation~=nil or next(self.pending)~=nil
+end
+function Bridge:completePush(op,reason)
+    if op.finished or (not reason and (not op.launched or op.pending>0)) then return end
+    op.finished=true
+    if self.operation==op then self.operation=nil end
+    local ok,total=0,0
+    for id in pairs(op.expected) do total=total+1;if op.results[id] then ok=ok+1 end end
+    pcall(op.done,not reason and total>0 and ok==total,ok,total,reason)
+end
+function Bridge:push(done)
+    if self.closed or self:isBusy() or call(self.owner,"canManualSync")~=true
+        or type(self.owner.pushAll)~="function" then return false end
+    local op={expected={},results={},successes={},pending=0,done=done}
+    for _,server in ipairs(call(self.owner.store,"getEnabledServers") or {}) do op.expected[server.id]=true end
+    if next(op.expected)==nil then return false end
+    self.operation=op
+    self.capture=op
+    local good=pcall(self.owner.pushAll,self.owner,false)
+    self.capture=nil
+    op.launched=true
+    self:completePush(op,not good and "push_error" or nil)
+    return true
+end
+function Bridge:cancelPush(reason)
+    if self.operation then self:completePush(self.operation,reason or "cancelled") end
 end
 function Bridge:state()
     if self.closed then return "idle" end
@@ -130,15 +191,16 @@ function Bridge:state()
     return "partial"
 end
 function Bridge:close()
+    self:cancelPush("closed")
     self.closed=true
     if self.owner.newClient==self.wrapper then self.owner.newClient=self.raw end
-    self.pending={};self.last={}
+    self.pending={};self.last={};self.sent={}
 end
 function M.attach(owner,notify,opts)
     if not owner or owner.PLUGIN_VERSION~="0.2.0.7" or type(owner.newClient)~="function" then return nil end
     opts=opts or {}
     local b=setmetatable({owner=owner,notify=notify,raw=rawget(owner,"newClient"),
-        now=opts.now or os.time,decode=opts.decode or require("json").decode,pending={},last={},seq=0},Bridge)
+        now=opts.now or os.time,decode=opts.decode or require("json").decode,pending={},last={},sent={},seq=0},Bridge)
     local original=owner.newClient
     b.wrapper=function(o,server,...)
         local client=original(o,server,...)

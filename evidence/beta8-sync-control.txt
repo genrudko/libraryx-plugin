@@ -1,0 +1,26 @@
+600x800
+PASS real ReaderX interval setting saved; timer armed
+PASS offline interval does not turn on Wi-Fi
+PASS real quick-panel energy button starts radio session without early push
+PASS actual HTTP request begins only after connection
+PASS HTTP 200 received before radio switched off
+PASS unchanged position skipped
+PASS periodic changed position sent online; Wi-Fi left alone
+PASS Deluxe-Sync auto-sync off suppresses periodic sending
+PASS HTTP 401 not marked successful, existing Wi-Fi preserved
+PASS HTTP failure queues through Deluxe-Sync, temporary radio restored
+PASS zero interval stops timer
+PASS TOTAL 11
+1236x1648
+PASS real ReaderX interval setting saved; timer armed
+PASS offline interval does not turn on Wi-Fi
+PASS real quick-panel energy button starts radio session without early push
+PASS actual HTTP request begins only after connection
+PASS HTTP 200 received before radio switched off
+PASS unchanged position skipped
+PASS periodic changed position sent online; Wi-Fi left alone
+PASS Deluxe-Sync auto-sync off suppresses periodic sending
+PASS HTTP 401 not marked successful, existing Wi-Fi preserved
+PASS HTTP failure queues through Deluxe-Sync, temporary radio restored
+PASS zero interval stops timer
+PASS TOTAL 11
