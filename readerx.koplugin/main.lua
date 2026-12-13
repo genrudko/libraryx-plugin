@@ -33,7 +33,19 @@ function R:init()
     self.show_sync=setting("show_sync",true)
     local interval=tonumber(setting("sync_interval",0)) or 0
     self.sync_interval=interval==interval and math.max(0,math.min(120,math.floor(interval))) or 0
+    self.sync_wifi_mode=setting("sync_wifi_mode","online")
+    if self.sync_wifi_mode~="temporary" and self.sync_wifi_mode~="leave_on" then self.sync_wifi_mode="online" end
     self.sync_control=SyncControl.new{reader=self,device=Device,network=Network,ui=UI,
+        networkConnecting=function() UI:broadcastEvent(Event:new("NetworkConnecting")) end,
+        captureWifiPreference=function()
+            return {memory=Network.wifi_was_on,saved=G_reader_settings:readSetting("wifi_was_on")}
+        end,
+        restoreWifiPreference=function(pref)
+            if not pref then return end
+            Network.wifi_was_on=pref.memory
+            if pref.saved==nil then G_reader_settings:delSetting("wifi_was_on")
+            else G_reader_settings:saveSetting("wifi_was_on",pref.saved) end
+        end,
         notify=function(ok,success,total,reason)
             local msg
             if ok then msg=l("Позиция отправлена. Wi-Fi выключается.","Position sent. Turning Wi-Fi off.")
@@ -140,7 +152,7 @@ function R:wifiState()
 end
 function R:syncState()
     if not self.show_sync or not Sync.find(self.ui) then return nil end
-    local state=self.sync_bridge and safe(self.sync_bridge,"state") or "idle"
+    local state=self.sync_control and self.sync_control:status() or (self.sync_bridge and safe(self.sync_bridge,"state")) or "idle"
     return "sync_"..(state or "idle")
 end
 function R:statusRefresh()
@@ -179,6 +191,11 @@ function R:setSyncInterval(minutes)
     save("sync_interval",self.sync_interval)
     self.sync_control:baseline()
     self.sync_control:arm()
+end
+function R:setSyncWifiMode(mode)
+    if mode~="temporary" and mode~="leave_on" then mode="online" end
+    self.sync_wifi_mode=mode
+    save("sync_wifi_mode",mode)
 end
 function R:onNetworkConnected() self:statusRefresh() end
 R.onNetworkDisconnected=R.onNetworkConnected
@@ -513,11 +530,26 @@ function R:addToMainMenu(items)
                 title_text=l("Интервал отправки позиции","Progress push interval"),
                 value=me.sync_interval,value_min=0,value_max=120,value_step=1,value_hold_step=5,
                 unit=l("мин","min"),precision="%d",ok_always_enabled=true,
-                info_text=l("0 — выключено. Требуется автосинхронизация Deluxe-Sync. Только при изменении позиции и доступной сети; Wi-Fi не включается автоматически.",
-                    "0 disables. Deluxe-Sync Auto-Sync required. Sends only changed progress while online; never enables Wi-Fi."),
+                info_text=l("0 — выключено. Требуется автосинхронизация Deluxe-Sync. Отправка только при изменении позиции. Поведение Wi-Fi задаётся отдельно.",
+                    "0 disables. Deluxe-Sync Auto-Sync required. Sends only changed progress. Wi-Fi behavior is configured separately."),
                 callback=function(w) me:setSyncInterval(w.value) end,
             })
         end},
+        {text=l("Wi-Fi при периодической отправке","Wi-Fi during periodic push"),sub_item_table={
+            {text=l("Только при доступной сети","Only when online"),checked_func=function() return me.sync_wifi_mode=="online" end,
+                callback=function() me:setSyncWifiMode("online") end},
+            {text=l("Тихо включать и выключать","Silently enable and restore"),checked_func=function() return me.sync_wifi_mode=="temporary" end,
+                enabled_func=function() return me.sync_control:canQuietWifi() end,
+                callback=function() me:setSyncWifiMode("temporary") end},
+            {text=l("Тихо включать, оставлять включённым","Silently enable and leave on"),checked_func=function() return me.sync_wifi_mode=="leave_on" end,
+                enabled_func=function() return me.sync_control:canQuietWifi() end,
+                callback=function() me:setSyncWifiMode("leave_on") end},
+            {text=l("Как работает","How it works"),callback=function()
+                UI:show(require("ui/widget/infomessage"):new{text=l(
+                    "Тихие режимы Kindle используют сохранённые сети без окна поиска. Если Wi-Fi уже включён, ReaderX его не выключает. При ошибке временно включённый Wi-Fi выключается. Состояние обмена — в нижней строке; системные уведомления прошивки не подавляются.",
+                    "Kindle silent modes use saved networks without the scan dialog. Already enabled Wi-Fi is not switched off. On failure, temporarily enabled Wi-Fi is restored. Status is shown in the footer; firmware notifications are not suppressed.")})
+            end},
+        }},
         {text=l("Расшифровка статуса синхронизации","Sync status legend"),callback=function()
             UI:show(require("ui/widget/infomessage"):new{text=l(
                 "✓ — текущая позиция отправлена всем включённым серверам.\n↑ — позиция изменилась после отправки.\n↓ — удалённая позиция получена, но не обязательно принята.\nКруговые стрелки — обмен идёт.\nЧасы — запись в очереди.\n! — ошибка.\nПоловина круга — разные результаты серверов.\nПунктирная стрелка — сервер не вернул позицию.\nКруг с чертой — результат неизвестен в этом сеансе.\nСтатус не подтверждает, что другое устройство уже получило позицию.",
@@ -537,8 +569,8 @@ function R:addToMainMenu(items)
         menu[#menu+1]={text=l("Настройка быстрой панели","Edit quick actions"),callback=function() me.zones:_showQuickMenuEditor() end}
     end
     menu[#menu+1]={text=l("О плагине","About"),callback=function()
-        UI:show(require("ui/widget/infomessage"):new{text=l("ReaderX 1.0 beta.8\nКолонтитулы, оформление текста, профили, типографика, зоны касания и быстрая панель.\nPDF и непрерывная прокрутка сохраняют штатные колонтитулы.",
-            "ReaderX 1.0 beta.8\nReading layout, styles, profiles, typography, tap zones and quick actions.\nPDF and continuous scroll retain native header and footer.")})
+        UI:show(require("ui/widget/infomessage"):new{text=l("ReaderX 1.0 beta.9\nКолонтитулы, оформление текста, профили, типографика, зоны касания и быстрая панель.\nPDF и непрерывная прокрутка сохраняют штатные колонтитулы.",
+            "ReaderX 1.0 beta.9\nReading layout, styles, profiles, typography, tap zones and quick actions.\nPDF and continuous scroll retain native header and footer.")})
     end}
     items.readerx={text="ReaderX",sorting_hint="tools",sub_item_table=menu}
 end

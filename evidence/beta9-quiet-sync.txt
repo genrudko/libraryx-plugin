@@ -1,0 +1,20 @@
+600x800
+PASS quiet mode persisted
+PASS periodic connection uses native restore not scanning dialog
+PASS real HTTP confirmed before quiet radio off; no UI show
+PASS unchanged does not wake radio
+PASS existing Wi-Fi stays on
+PASS leave-on success keeps radio
+PASS quiet HTTP failure restores radio; footer only
+PASS zero interval stops scheduling
+PASS TOTAL 8
+1236x1648
+PASS quiet mode persisted
+PASS periodic connection uses native restore not scanning dialog
+PASS real HTTP confirmed before quiet radio off; no UI show
+PASS unchanged does not wake radio
+PASS existing Wi-Fi stays on
+PASS leave-on success keeps radio
+PASS quiet HTTP failure restores radio; footer only
+PASS zero interval stops scheduling
+PASS TOTAL 8

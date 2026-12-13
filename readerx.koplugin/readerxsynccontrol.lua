@@ -1,4 +1,4 @@
--- Explicit radio session and optional online-only periodic progress pushes.
+-- Explicit radio sessions and optional silent periodic progress pushes.
 -- The client and its HTTP/queue/error semantics remain Deluxe-Sync's.
 local Control={}
 Control.__index=Control
@@ -44,15 +44,33 @@ end
 function Control:periodic()
     if self.reader.closed or self.reader.suspended or self.energy or not self:ready() then return false end
     local b=self:bridge()
-    if not b.owner:canAutoSync() or not self:online() or b:isBusy() then return false end
+    if not b.owner:canAutoSync() or b:isBusy() then return false end
     local p=self:position()
     if not p then return false end
     if not self.previous then self.previous=p;return false end
     if p==self.previous then return false end
     if b:allSent(p) then self.previous=p;return false end
-    return self:push(function(ok)
-        if ok then self.previous=p end
-    end)
+    if self:online() then
+        return self:push(function(ok)
+            if ok then self.previous=p end
+        end)
+    end
+    -- Do not interfere with a radio already enabled by the reader or
+    -- with a native connection attempt. Only wake an initially off radio.
+    local mode=self.reader.sync_wifi_mode
+    if mode~="temporary" and mode~="leave_on" then return false end
+    if not self:canQuietWifi() or self.network:isWifiOn() then return false end
+    return self:energyPush(mode)
+end
+function Control:canQuietWifi()
+    -- Kindle restores saved Wi-Fi via the system's native association
+    -- without running reconnectOrShowNetworkMenu (which always draws UI).
+    -- Do not silently fall back to an interactive scan on other platforms.
+    return self.device:hasWifiToggle()
+        and self.device.isKindle and self.device:isKindle()
+        and self.device.hasWifiRestore and self.device:hasWifiRestore()
+        and type(self.network.restoreWifiAsync)=="function"
+        and type(self.network.scheduleConnectivityCheck)=="function"
 end
 function Control:push(done)
     local b=self:bridge()
@@ -92,9 +110,20 @@ function Control:finishEnergy(session,ok,success,total,reason)
     if session.wait then self.ui:unschedule(session.wait) end
     self:restoreHook(session)
     if ok then self.previous=session.progress end
-    -- Explicit button means turn Wi-Fi off, even if it was already on.
-    -- On failure, restore the original state rather than disconnecting a
-    -- pre-existing connection; never report a queued position as sent.
+    if session.mode then
+        if not ok and reason=="network" then
+            self.connection_error_seq=self:bridge() and self:bridge().seq
+        end
+        -- Only turn off a radio opened by this periodic session. On
+        -- failure/cancellation restore it even in leave-on mode.
+        if session.started_radio and (session.mode=="temporary" or not ok) then
+            self.network:disableWifi(nil,true)
+            if self.restoreWifiPreference then self.restoreWifiPreference(session.preference) end
+        end
+        if self.reader.statusRefresh then self.reader:statusRefresh() end
+        return
+    end
+    -- Explicit button retains beta.8 semantics.
     if session.started_radio or ok then
         self.ui:nextTick(function()
             self.network:disableWifi(nil,true)
@@ -105,11 +134,15 @@ function Control:finishEnergy(session,ok,success,total,reason)
         self.notify(ok,success,total,reason)
     end
 end
-function Control:energyPush()
+function Control:energyPush(mode)
     if not self:canEnergy() then return false end
     local b=self:bridge()
-    local session={started_radio=not self.network:isWifiOn()}
+    if mode and (not self:canQuietWifi() or self.network:isWifiOn()) then return false end
+    local session={started_radio=not self.network:isWifiOn(),mode=mode}
+    if mode and self.captureWifiPreference then session.preference=self.captureWifiPreference() end
+    self.connection_error_seq=nil
     self.energy=session
+    if mode and self.reader.statusRefresh then self.reader:statusRefresh() end
     local function finish(ok,success,total,reason)
         self:finishEnergy(session,ok,success,total,reason)
     end
@@ -117,7 +150,17 @@ function Control:energyPush()
         if self.energy~=session then return end
         if session.wait then self.ui:unschedule(session.wait);session.wait=nil end
         if not self:ready() or not self:online() then finish(false,0,0,"network");return end
+        if mode and (self.reader.suspended or self.reader.closed or not b.owner:canAutoSync()
+            or self.reader.sync_interval==0 or self.reader.sync_wifi_mode~=mode) then
+            finish(false,0,0,"cancelled");return
+        end
         session.progress=self:position()
+        if mode and session.progress and (session.progress==self.previous or b:allSent(session.progress)) then
+            -- A position may change back while the radio associates.
+            -- Restore the temporary radio without another request.
+            session.mode="temporary"
+            finish(true,0,0);return
+        end
         if not session.progress then finish(false,0,0,"position");return end
         if not self:push(finish) then finish(false,0,0,"busy") end
     end
@@ -138,9 +181,27 @@ function Control:energyPush()
     end
     session.wait=function() finish(false,0,0,"network") end
     self.ui:scheduleIn(60,session.wait)
-    local good,result=pcall(self.network.enableWifi,self.network,connected,true)
-    if not good or result~=true then finish(false,0,0,"network") end
+    if mode then
+        -- The Kindle backend's restoreWifiAsync is a direct native radio
+        -- enable; scheduleConnectivityCheck with no widget emits no
+        -- scanning/retry/error modal. Native network events still fire.
+        local good=pcall(function()
+            self.network.pending_connection=true
+            if self.networkConnecting then self.networkConnecting() end
+            self.network:restoreWifiAsync()
+            self.network:scheduleConnectivityCheck(connected)
+        end)
+        if not good then finish(false,0,0,"network") end
+    else
+        local good,result=pcall(self.network.enableWifi,self.network,connected,true)
+        if not good or result~=true then finish(false,0,0,"network") end
+    end
     return true
+end
+function Control:status()
+    if self.energy and self.energy.mode then return "busy" end
+    local b=self:bridge()
+    if b and self.connection_error_seq~=nil and self.connection_error_seq==b.seq then return "error" end
 end
 function Control:stop(reason)
     self:stopTimer()

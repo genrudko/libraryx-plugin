@@ -101,6 +101,59 @@ local timeout=c.push_timeout;timeout()
 check(notices[4][4]=="timeout" and not notices[4][1],"push timeout reported")
 calls[8].cb(true,200,{});calls[9].cb(true,200,{})
 check(#notices==4,"late responses no second result")
+-- Quiet automatic radio sessions on a Kindle backend.
+dev.isKindle=function() return true end
+dev.hasWifiRestore=function() return true end
+local quiet_wakes,quiet_checks,restored=0,0,0
+function net:restoreWifiAsync() quiet_wakes=quiet_wakes+1;wifi=true end
+function net:scheduleConnectivityCheck(cb) quiet_checks=quiet_checks+1;self.connected=cb;self.pending_connectivity_check=true end
+local old_disable=net.disableWifi
+function net:disableWifi(...) self.pending_connection=false;self.pending_connectivity_check=false;old_disable(self,...) end
+local function connected()
+ online=true;net.connected();net.pending_connection=false;net.pending_connectivity_check=false
+end
+c.captureWifiPreference=function() return "original" end
+c.restoreWifiPreference=function(pref) assert(pref=="original");restored=restored+1 end
+reader.sync_wifi_mode="temporary";reader.sync_interval=5
+c:baseline();progress="x4";wifi,online=false,false
+check(c:periodic() and quiet_wakes==1 and quiet_checks==1 and #calls==9,"quiet native restore without scan")
+check(c:status()=="busy","connecting status")
+connected()
+check(#calls==11 and wifi,"wait for association")
+calls[10].cb(true,200,{})
+check(wifi,"wait for all")
+calls[11].cb(true,200,{})
+check(not wifi and restored==1 and #notices==4 and c.previous=="x4","temporary radio restored silently")
+check(not c:periodic() and quiet_wakes==1,"unchanged stays offline")
+wifi,online=true,true;progress="x5"
+check(c:periodic() and #calls==13,"already connected ordinary push")
+calls[12].cb(true,200,{});calls[13].cb(true,200,{})
+check(wifi and restored==1 and #notices==4,"preexisting Wi-Fi preserved")
+wifi,online=false,false;progress="x6";reader.sync_wifi_mode="leave_on"
+check(c:periodic() and quiet_wakes==2,"leave-on mode connects quietly")
+connected();calls[14].cb(true,200,{});calls[15].cb(true,200,{})
+check(wifi and restored==1 and c.previous=="x6","leave-on success keeps connection")
+wifi,online=false,false;progress="x7"
+check(c:periodic(),"quiet connection timeout")
+c.energy.wait()
+check(not wifi and restored==2 and #notices==4 and c:status()=="error","quiet timeout restores radio and footer error")
+net.connected();check(#calls==15,"late connection ignored")
+check(c:periodic(),"quiet failed push")
+connected();calls[16].cb(false,500,{});calls[17].cb(true,200,{})
+check(not wifi and restored==3 and c.previous=="x6","failed partial push restores radio")
+reader.sync_wifi_mode="temporary"
+check(c:periodic(),"quiet suspend")
+reader.suspended=true;c:stop("suspend")
+check(not wifi and restored==4 and not c.energy and not c.timer,"suspend cancels quiet association")
+reader.suspended=false;net.connected();check(#calls==17,"late suspended callback ignored")
+check(c:periodic(),"quiet unchanged on connection")
+progress="x6";connected()
+check(not wifi and #calls==17 and restored==5,"position reverted during association")
+progress="x8";net.pending_connection=true
+check(not c:periodic(),"native pending connection respected");net.pending_connection=false
+dev.isKindle=function() return false end
+check(not c:periodic(),"unsupported hardware does not show scan fallback")
+dev.isKindle=function() return true end
 c:stop("closed");check(not c.timer and not c.push_timeout,"lifecycle cleanup")
 b:close()
-print("ReaderX beta8 periodic and energy control PASS checks="..n)
+print("ReaderX beta9 periodic and energy control PASS checks="..n)
