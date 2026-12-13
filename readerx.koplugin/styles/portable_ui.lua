@@ -47,23 +47,30 @@ function P.export(owner)
     if not snapshot then
         return nil,'named profiles not safe to export'
     end
-    local ok,name,size=pcall(FS.create,dir(),snapshot)
+    local ok,name,size,fat,folder=pcall(FS.create,dir(),snapshot)
     if not ok or not name then
-        notify(tr('Could not safely create a private settings archive.',
-                  'Не удалось создать защищённый архив настроек.'))
-        return nil,'archive filesystem failure'
+        local reason=tostring(ok and size or name)
+        require('logger').warn('ReaderX archive export failed:',reason)
+        notify(tr('Could not create settings archive.', 'Не удалось создать архив настроек.')..
+            '\n\n'..reason)
+        return nil,reason
     end
-    notify(tr('CRPREF1 archive created privately: ',
-              'Создан приватный архив CRPREF1: ')..
-              name..tr('. Copy the file securely to another reader.',
-                        '. Для переноса скопируйте файл защищённым способом.'))
+    notify(tr('CRPREF1 archive created:', 'Архив CRPREF1 создан:')..
+        '\n'..folder..'/'..name..'\n\n'..
+        (fat and tr('FAT storage: no per-file privacy. The archive contains no credentials.',
+            'Накопитель FAT: индивидуальные права доступа недоступны. Архив не содержит учётных данных.')
+        or tr('Local file with restricted permissions. Not encrypted.',
+            'Локальный файл с ограниченными правами доступа. Не зашифрован.')))
     return name
 end
 local function backup(owner)
     local snapshot=current(owner)
     if not snapshot then return nil,'unsafe current style state' end
-    local ok,filename=pcall(FS.create,dir(),snapshot)
-    if not ok or not filename then return nil,'could not make pre-import backup' end
+    local ok,filename,reason=pcall(FS.create,dir(),snapshot)
+    if not ok or not filename then
+        require('logger').warn('ReaderX archive backup failed:',tostring(ok and reason or filename))
+        return nil,'could not make pre-import backup'
+    end
     return filename
 end
 function P.plan_named(owner,incoming,choices)
