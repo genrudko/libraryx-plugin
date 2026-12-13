@@ -1,0 +1,5 @@
+1,2,3,7,9
+1,1,1,5,7
+PASS nested volume/part/chapter on same page, following chapters and parts start new pages
+1,2,3,7,9
+PASS existing forced policy retained

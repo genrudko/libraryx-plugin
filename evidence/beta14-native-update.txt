@@ -1,0 +1,7 @@
+PASS common update settings checks manifest and shows available version
+PASS download and verification completed; live module unchanged until native exit
+PASS native exit code 85 and post-exit update report OK
+PASS new suite starts with all modules and preserved native settings after real restart
+PASS rollback scheduled from actual settings screen
+PASS native exit code 85 and post-exit update report OK
+PASS rollback restored old directory; reader settings untouched

@@ -46,6 +46,7 @@ local PAGE_START_LABELS={
     inherit={'Use book / publisher setting','По правилам книги'},
     always={'Always start on a new page','Всегда с новой страницы'},
     auto={'Do not force a new page','Без принудительного разрыва'},
+    grouped={'Keep consecutive headings together','Том, часть и первая глава вместе'},
 }
 local EPUB_MODE_LABELS={
     exact={'Explicit epigraph markers (safe)','Явная разметка эпиграфов (безопасно)'},
@@ -361,7 +362,7 @@ function Plugin:settingsFields(section)
         local item={key=field,label=label(FIELD_LABELS[field]),spec=spec,value=self.draft[section][field],display=self:_value(section,field)}
         if field=='page_start' then
             item.choices={}
-            for _,v in ipairs({'inherit','always','auto'}) do item.choices[#item.choices+1]={key=v,label=label(PAGE_START_LABELS[v])} end
+            for _,v in ipairs({'inherit','grouped','always','auto'}) do item.choices[#item.choices+1]={key=v,label=label(PAGE_START_LABELS[v])} end
             item.value=item.value or 'inherit'
         elseif spec[1]=='enum' then
             item.choices={}
@@ -451,7 +452,7 @@ function Plugin:_pick_align(section,spec)
 end
 function Plugin:_pick_page_start()
     local buttons={}
-    for _,mode in ipairs({'inherit','always','auto'}) do
+    for _,mode in ipairs({'inherit','grouped','always','auto'}) do
         buttons[#buttons+1]={{text=label(PAGE_START_LABELS[mode])..
              ((self.draft.heading.page_start or 'inherit')==mode and ' ✓' or ''),
              callback=function()
@@ -466,7 +467,7 @@ function Plugin:_pick_page_start()
     end
     self.page_start_dialog=ButtonDialog:new{
         title=t('Chapter start position','Начало главы'),
-        buttons=buttons,rows_per_page=3,
+        buttons=buttons,rows_per_page=4,
     }
     UIManager:show(self.page_start_dialog)
 end

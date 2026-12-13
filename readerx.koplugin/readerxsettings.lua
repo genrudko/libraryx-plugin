@@ -209,7 +209,8 @@ function C:page(frame,v)
   nav("sync",t("Синхронизация","Synchronization"),"sync",nil,t("Автоматический обмен, Wi-Fi, серверы","Auto-sync, Wi-Fi, servers"),nil,nil,"settings_sync")
   nav("profiles",t("Профили и обслуживание","Profiles and maintenance"),self:integratedStyles() and "profiles" or "full_backup",nil,t("Сохранение, архивы, сброс","Save, archives, reset"),nil,nil,"settings_profiles")
   if r.ui.libraryx then nav("libraryx",t("Библиотека LibraryX","LibraryX library"),"libraryx",nil,t("Каталог, папки, настройки библиотеки","Catalog, folders, library settings"),nil,nil,"library") end
-  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.13",nil,nil,"book_info")
+  nav("updates",t("Обновление ReaderX Suite","ReaderX Suite update"),"updates",nil,t("Проверить и установить весь комплект по Wi-Fi","Check and install the complete suite over Wi-Fi"),nil,nil,"settings_sync")
+  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.14",nil,nil,"book_info")
  elseif route=="libraryx" and r.ui.libraryx then
   title="LibraryX"
   local lx=r.ui.libraryx
@@ -671,9 +672,63 @@ function C:page(frame,v)
    end,nil,self:styleReady() and archive.global_style~=nil)
    action("import_zones",t("Восстановить назначения зон 3 × 3","Restore 3 × 3 tap assignments"),function() p.import_zones(s,archive.tap_grid,a.name,archive) end,nil,archive.tap_grid~=nil)
   else note("invalid",t("Архив повреждён или недоступен","Archive missing or invalid")) end
+ elseif route=="updates" then
+  title=t("Обновление ReaderX Suite","ReaderX Suite update")
+  local U=require("readerxupdater")
+  note("installed",t("Установленная версия","Installed version"),U.VERSION)
+  local ok,paths=pcall(U.paths,r.path)
+  if not ok then note("update_error",t("Комплект недоступен","Suite unavailable"),tostring(paths))
+  else
+   local function busy(label,fn)
+    require("ui/network/manager"):runWhenOnline(function()
+     if r.closed then return end
+     local msg=Info:new{text=label};UI:show(msg);UI:forceRePaint()
+     local good,value=pcall(fn);UI:close(msg)
+     if not good then self:info(t("Ошибка обновления: ","Update failed: ")..tostring(value)) end
+     self:refresh()
+    end)
+   end
+   local function ready()
+    if s and s.preview_active then self:info(t("Сначала сохрани или отмени оформление.","Save or discard style changes first."));return false end
+    if r.sync_bridge and r.sync_bridge:isBusy() then self:info(t("Дождись завершения синхронизации.","Finish synchronization first."));return false end
+    return true
+   end
+   local function restart(plan)
+    r.ui:saveSettings();U.schedule(plan);self:forceClose()
+    UI:nextTick(function()
+     if Device:canRestart() then UI:broadcastEvent(Event:new("Restart"))
+     else UI:broadcastEvent(Event:new("Exit",function() UI:quit(0) end)) end
+    end)
+   end
+   action("check_update",t("Проверить обновления","Check for updates"),function()
+    busy(t("Проверяю GitHub…","Checking GitHub…"),function()
+     self.suite_release=U.check()
+     if not U.newer(self.suite_release.version,U.VERSION) then self:info(t("Установлена актуальная версия.","The installed version is up to date.")) end
+    end)
+   end)
+   if self.suite_release then
+    local m=self.suite_release
+    note("available",t("Версия на GitHub","GitHub version"),m.version..(m.notes and "\n"..m.notes or ""))
+    action("install_update",t("Скачать и установить","Download and install"),function()
+     if not ready() then return end
+     self:confirm(t("Обновить все три плагина и перезапустить KOReader? Настройки и книги не заменяются. Предыдущий комплект сохранится для отката.","Update all three plugins and restart KOReader? Settings and books are untouched. The previous suite is retained for rollback."),function()
+      busy(t("Скачиваю и проверяю комплект…","Downloading and verifying suite…"),function()
+       local plan=U.prepare(paths,m)
+       restart(plan)
+      end)
+     end)
+    end,string.format("%.0f KiB",m.size/1024),U.newer(m.version,U.VERSION))
+   end
+   action("rollback_update",t("Вернуть предыдущую версию","Restore previous version"),function()
+    if ready() then self:confirm(t("Вернуть предыдущие файлы плагинов и перезапустить? Настройки не откатываются.","Restore previous plugin files and restart? Settings are not rolled back."),function() restart(U.rollbackPlan(paths)) end) end
+   end,nil,U.hasRollback(paths))
+   local report=U.report(paths)
+   if report then note("last_update",t("Последнее обновление","Last update"),report) end
+   note("channel",t("Канал ReaderX Suite","ReaderX Suite channel"),t("Единый комплект с русификацией. Обновляется только после подтверждения.","Unified localized suite. Installs only after confirmation."))
+  end
  elseif route=="about" then
   title=t("О ReaderX","About ReaderX")
-  note("version","ReaderX 1.0.0-beta.13",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("version","ReaderX 1.0.0-beta.14",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
   note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
   note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
  else

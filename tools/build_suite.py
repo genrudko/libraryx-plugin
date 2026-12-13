@@ -33,6 +33,30 @@ def main():
         if p.is_file():files[p.relative_to(ROOT).as_posix()]=p.read_bytes()
     files['readerx.koplugin/SUITE_RU.txt']=(ROOT/'docs/SUITE_RU.txt').read_bytes()
     files['deluxe-sync.koplugin/i18n/ru.json']=(ROOT/'localization/deluxe-sync-0.2.0.7/deluxe-sync.koplugin/i18n/ru.json').read_bytes()
+    # The packaged versions must not update independently and lose
+    # compatibility/translation. Standalone upstream ZIPs are unchanged.
+    msg = """local function suite_update_notice()
+    local lang=G_reader_settings:readSetting("language","en")
+    require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
+        text=lang:sub(1,2):lower()=="ru" and
+            "Обновление комплекта: Инструменты → Настройки ReaderX → Обновление ReaderX Suite." or
+            "Update the suite from Tools → ReaderX settings → ReaderX Suite update."
+    })
+end
+"""
+    for key, funcs, silent in [
+        ('libraryx.koplugin/libraryxupdater.lua', ['check()', 'install(release)'], ['checkBackground()']),
+        ('deluxe-sync.koplugin/deluxe_sync_updater.lua', ['check(plugin, interactive)'], ['checkAutomatic(plugin)'])
+    ]:
+        code=files[key].decode('utf-8')
+        for func in funcs+silent:
+            start='function Updater.'+func
+            assert code.count(start)==1, start
+            # A local scoped early return allows the original function
+            # body to remain intact for audit and upstream comparison.
+            action='suite_update_notice(); return' if func in funcs else 'return'
+            code=code.replace(start,start+'\n    do '+action+' end',1)
+        files[key]=(msg+code).encode('utf-8')
     with ZipFile(a.output,'w',ZIP_DEFLATED,compresslevel=9) as z:
         for name,data in sorted(files.items()):z.writestr(name,data)
     with ZipFile(a.output) as z:

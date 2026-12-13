@@ -73,7 +73,7 @@ local specs={
         after={'number',0,3,0.1},font={'font'},
         -- Optional v1 extension: old saved profiles omit it and inherit the
         -- publisher/KOReader chapter-break policy without migration.
-        page_start={'enum',{'auto','always'}},
+        page_start={'enum',{'auto','always','grouped'}},
     },
     subtitle={
         size={'number',70,180,2},align={'enum',{'left','center','right'}},
@@ -173,7 +173,7 @@ local function props(t,which)
         -- CREngine's bundled fb2.css and html5.css already use
         -- page-break-before. Only add this rule after explicit user choice.
         if which=='heading' and t.page_start then
-            out[#out+1]='page-break-before: '..t.page_start..';'
+            out[#out+1]='page-break-before: '..(t.page_start=='grouped' and 'always' or t.page_start)..';'
         end
         if t.left then
             out[#out+1]='margin-left: '..css_num(t.left)..'%;'
@@ -199,6 +199,11 @@ function Styles.css(profile,format)
         local main='body:not([name="notes"]):not([name="comments"]) '
         out[#out+1]=rule(main..'section > p',para)
         out[#out+1]=rule(main..'section > title',props(profile.heading,'heading'))
+        if profile.heading.page_start=='grouped' then
+            out[#out+1]=rule(main..'section > title + section > title', 'page-break-before: auto;')
+            out[#out+1]=rule(main..'section > title + epigraph + section > title', 'page-break-before: auto;')
+            out[#out+1]=rule(main..'section > title + title', 'page-break-before: auto;')
+        end
         out[#out+1]=rule(main..'section > title p','text-indent: 0; text-align: '..profile.heading.align..';')
         out[#out+1]=rule(main..'section > subtitle',props(profile.subtitle,'subtitle'))
         out[#out+1]=rule(main..'section > subtitle p','text-indent: 0; text-align: '..profile.subtitle.align..';')
@@ -214,6 +219,9 @@ function Styles.css(profile,format)
         out[#out+1]=rule('h1',props(profile.heading,'heading'))
         out[#out+1]=rule('h2',props(profile.heading,'heading'))
         out[#out+1]=rule('h3, h4, h5, h6',props(profile.subtitle,'subtitle'))
+        if profile.heading.page_start=='grouped' then
+            out[#out+1]=rule('h1 + h1, h1 + h2, h2 + h1, h2 + h2', 'page-break-before: auto;')
+        end
         local selectors=Styles.EPUB_EPIGRAPH_MODES[Styles.epubMode(profile)]
         local inner,signature={},{}
         for _,selector in ipairs(selectors) do
