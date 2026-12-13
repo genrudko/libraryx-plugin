@@ -1,0 +1,13 @@
+package.path="readerx.koplugin/?.lua;"..package.path
+local L=require("readerxlayout")
+for _,size in ipairs{{600,800},{1236,1648},{1648,1236}} do
+    local g=L.make(size[1],size[2],100)
+    assert(g.header>g.font and g.footer>g.header)
+    local z=L.zones(g,math.floor(g.w*.32),math.floor(g.w*.3))
+    assert(z.left.x+z.left.w<z.center.x)
+    assert(z.center.x+z.center.w<z.right.x)
+end
+local v=L.labels{title="Книга",author="Автор",progress=.0126,page=7,total=480,chapter="Глава 1",chapter_page=6,chapter_total=14,battery=98,clock="19:30",decimal_comma=true}
+assert(v.header=="Книга • Автор" and v.left=="01,26%   7/480" and v.center=="[6/14] Глава 1" and v.right=="98%   19:30")
+assert(L.progress(-1)==0 and L.progress(2)==1 and L.progress(0/0)==0)
+print("ReaderX layout: PASS")

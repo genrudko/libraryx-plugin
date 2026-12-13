@@ -1,7 +1,0 @@
-book 3000 3000 MATCH
-metadata 3000 3000 MATCH
-series 2963 2963 MATCH
-authors 3000 3000 MATCH
-genres 2962 2962 MATCH
-author_metadata 3000 3000 MATCH
-PASS: identical effective/raw metadata; both SQLite integrity and foreign-key checks

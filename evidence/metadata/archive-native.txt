@@ -1,4 +1,0 @@
-two.fb2.zip rich=nil err=multiple FB2 members: native document mapping ambiguous
-native loaded=true title=Альфа file=/home/admin/work/libraryx-rich-qa/archive-lab/two.fb2.zip
-readme-first.fb2.zip rich=nil err=multiple or mixed book members: native document mapping ambiguous
-native loaded=true title=README file=/home/admin/work/libraryx-rich-qa/archive-lab/readme-first.fb2.zip

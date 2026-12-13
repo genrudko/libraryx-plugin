@@ -1,0 +1,319 @@
+-- ReaderX only wraps the live ReaderUI instance. No modifications to KOReader
+-- source files, global classes, saved book typography, or LibraryX.
+local WidgetContainer=require("ui/widget/container/widgetcontainer")
+local UI=require("ui/uimanager")
+local Device=require("device")
+local Screen=Device.screen
+local BB=require("ffi/blitbuffer")
+local Geom=require("ui/geometry")
+local Font=require("ui/font")
+local Text=require("ui/widget/textwidget")
+local Event=require("ui/event")
+local Layout=require("readerxlayout")
+local logger=require("logger")
+local R=WidgetContainer:extend{ name="readerx" }
+local function setting(k,d) return G_reader_settings:readSetting("readerx_"..k,d) end
+local function save(k,v) G_reader_settings:saveSetting("readerx_"..k,v);G_reader_settings:flush() end
+local function ru() return tostring(G_reader_settings:readSetting("language","en")):lower():sub(1,2)=="ru" end
+local function l(a,b) return ru() and a or b end
+local function finite(n) n=tonumber(n);return n and n==n and n or nil end
+local function safe(obj,key,...)
+    if obj and type(obj[key])=="function" then
+        local ok,a,b=pcall(obj[key],obj,...)
+        if ok then return a,b end
+    end
+end
+function R:init()
+    self.texts={};self.patches={}
+    self.enabled=setting("enabled",true)
+    self.scale=tonumber(setting("scale",100)) or 100
+    self.scale=math.max(80,math.min(130,self.scale))
+    self.chapter_ticks=setting("chapter_ticks",false)
+    if self.ui and self.ui.menu then self.ui.menu:registerToMainMenu(self) end
+end
+function R:geometry()
+    return Layout.make(Screen:getWidth(),Screen:getHeight(),self.scale)
+end
+function R:freeText()
+    for _,v in pairs(self.texts or {}) do v.widget:free() end
+    self.texts={}
+end
+function R:face(g)
+    local dpi=math.max(.01,Screen:scaleBySize(100)/100)
+    local size=math.max(6,math.floor(g.font/dpi+.5))
+    return safe(Font,"getFace","NotoSerif-Regular.ttf",size) or Font:getFace("cfont",size)
+end
+function R:widget(key,value,limit,g)
+    value=tostring(value or "")
+    local old=self.texts[key]
+    local sig=value.."\0"..tostring(limit).."\0"..g.font
+    if old and old.sig==sig then return old.widget end
+    if old then old.widget:free() end
+    local widget=Text:new{text=value,face=self:face(g),padding=0,
+        max_width=limit,fgcolor=BB.COLOR_GRAY_6}
+    self.texts[key]={sig=sig,widget=widget}
+    return widget
+end
+function R:data()
+    local d=self.ui.document
+    local f=self.view.footer
+    local props=self.ui.doc_props or {}
+    local p=finite(f.pageno) or finite(self.ui.rolling and self.ui.rolling.current_page)
+        or finite(safe(d,"getCurrentPage")) or 1
+    local total=finite(f.pages) or finite(safe(d,"getPageCount")) or 1
+    p=math.max(1,math.min(total,math.floor(p)))
+    -- Absolute page numbers match the entire-book ruler and GotoPercent.
+    -- Cache chapter calculations until the page/TOC changes.
+    local chapter=self.chapter_data
+    if not chapter or chapter.page~=p or chapter.total~=total then
+        local done=finite(safe(self.ui.toc,"getChapterPagesDone",p))
+        local count=finite(safe(self.ui.toc,"getChapterPageCount",p))
+        chapter={page=p,total=total,title=safe(self.ui.toc,"getTocTitleByPage",p),
+            current=done and done+1,count=count and count>0 and count or nil}
+        self.chapter_data=chapter
+    end
+    local battery
+    if Device:hasBattery() then battery=finite(safe(Device:getPowerDevice(),"getCapacity")) end
+    return {title=props.title or props.display_title or self.ui.document.file:match("([^/]+)$"),
+        author=props.authors,progress=p/math.max(1,total),
+        page=p,total=total,chapter=chapter.title,chapter_page=chapter.current,
+        chapter_total=chapter.count,battery=battery,
+        clock=os.date("%H:%M"),decimal_comma=ru()}
+end
+function R:paintHeader(bb,x,y)
+    if not self.active then return end
+    local g=self:geometry()
+    local props=self.ui.doc_props or {}
+    local data=Layout.labels{title=props.title or props.display_title or self.ui.document.file:match("([^/]+)$"),author=props.authors}
+    local corner=g.px(24)
+    local widget=self:widget("header",data.header,g.w-2*corner,g)
+    local s=widget:getSize()
+    -- Leave corners alone, preserving the native bookmark dogear.
+    bb:paintRect(x+corner,y,g.w-2*corner,g.header,BB.COLOR_WHITE)
+    widget:paintTo(bb,x+math.floor((g.w-s.w)/2),y+math.max(0,math.floor((g.header-s.h)/2)))
+end
+function R:paintFooter(bb,x,y)
+    if not self.active then return end
+    local g=self:geometry()
+    local top=y+g.h-g.footer
+    bb:paintRect(x,top,g.w,g.footer,BB.COLOR_WHITE)
+    local data=self:data()
+    local labels=Layout.labels(data)
+    local rx=x+g.margin;local rw=g.w-2*g.margin
+    local ry=top+g.ruler_y
+    local line=math.max(1,g.px(.65));local strong=BB.COLOR_GRAY_5
+    bb:paintRect(rx,ry,rw,line,strong)
+    for i=0,32 do
+        local pos=math.min(rw-1,math.floor(rw*i/32))
+        local ht=i%4==0 and g.ruler_tick+g.px(1) or g.ruler_tick
+        bb:paintRect(rx+pos,ry-ht,line,ht*2+line,strong)
+    end
+    if self.chapter_ticks then
+        -- Only real TOC positions; regular ruler divisions are retained.
+        local ticks=safe(self.ui.toc,"getTocTicksFlattened") or {}
+        for _,p in ipairs(ticks) do
+            p=finite(p)
+            if p then
+                local pos=math.floor((rw-1)*Layout.progress(p/math.max(1,data.total)))
+                bb:paintRect(rx+pos,ry-g.px(6),line,g.px(12),BB.COLOR_GRAY_3)
+            end
+        end
+    end
+    local marker=math.floor((rw-1)*Layout.progress(data.progress))
+    if marker>0 then bb:paintRect(rx,ry-line,marker+1,line*3,BB.COLOR_GRAY_3) end
+    bb:paintRect(rx+marker,ry-g.px(3),math.min(g.px(3),rw-marker),g.px(6)+line,BB.COLOR_GRAY_3)
+    local left=self:widget("left",labels.left,math.floor(g.w*.32),g)
+    local right=self:widget("right",labels.right,math.floor(g.w*.30),g)
+    local zones=Layout.zones(g,left:getSize().w,right:getSize().w)
+    local center=self:widget("center",labels.center,zones.center.w,g)
+    local function paint(w,z,align)
+        local sz=w:getSize()
+        local xx=z.x
+        if align=="center" then xx=xx+math.floor((z.w-sz.w)/2)
+        elseif align=="right" then xx=xx+z.w-sz.w end
+        local line_h=g.footer-g.text_y
+        w:paintTo(bb,x+xx,top+g.text_y+math.max(0,math.floor((line_h-sz.h)/2)))
+    end
+    paint(left,zones.left,"left");paint(center,zones.center,"center");paint(right,zones.right,"right")
+end
+function R:patch(obj,key,fn)
+    local old=obj[key];local raw=rawget(obj,key)
+    self.patches[#self.patches+1]={obj=obj,key=key,raw=raw}
+    obj[key]=fn(old)
+end
+function R:restorePatches()
+    for i=#self.patches,1,-1 do local p=self.patches[i];p.obj[p.key]=p.raw end
+    self.patches={}
+end
+function R:supported()
+    return self.ui and self.ui.document and self.ui.rolling and self.ui.typeset and self.view
+        and self.view.view_mode=="page" and self.view.footer and self.view.footer.footer_content
+        and self.view.registerViewModule and self.ui.document.setPageMargins
+        and self.ui.document.setStatusLineProp
+end
+function R:reflow()
+    if not self.ui or not self.ui.document or not self.ui.typeset then return end
+    local m=self.ui.typeset.unscaled_margins
+    if m then self.ui.typeset:onSetPageMargins(m) end
+    UI:setDirty(self.view.dialog,"partial")
+end
+function R:refresh(full)
+    if not self.active then return end
+    if full then UI:setDirty(self.view.dialog,"partial");return end
+    local top=UI:getTopmostVisibleWidget()
+    if top~=self.ui then return end
+    local g=self:geometry()
+    UI:widgetRepaint(self.view.footer,0,0)
+    UI:setDirty(nil,"ui",Geom:new{x=0,y=g.h-g.footer,w=g.w,h=g.footer})
+end
+function R:activate()
+    if self.active or not self.enabled or not self:supported() then return false end
+    local f,d,v=self.view.footer,self.ui.document,self.view
+    self.old_visible=v.footer_visible
+    self.old_reclaim=f.reclaim_height
+    self.old_status=d.configurable and d.configurable.status_line or 1
+    self.active=true
+    local me=self
+    self:patch(d,"setPageMargins",function(old)
+        return function(doc,left,top,right,bottom)
+            local g=me:geometry()
+            -- Stock footer preferences may be adjusted while ReaderX is on.
+            -- Guarantee its reserved area even when native overlap was enabled.
+            if f.reclaim_height then bottom=bottom+g.footer end
+            return old(doc,left,math.max(top,g.header+g.px(3)),right,bottom)
+        end
+    end)
+    self:patch(d,"setStatusLineProp",function(old)
+        return function(doc,value) me.old_status=value;return old(doc,1) end
+    end)
+    -- Suppress the native line while the plugin reserves its own top margin.
+    -- Use the wrapper deliberately, then restore the desired native setting.
+    local status=self.old_status;d:setStatusLineProp(1);self.old_status=status
+    self.ui.rolling.cre_top_bar_enabled=false
+    f.reclaim_height=false
+    v.footer_visible=true
+    self:patch(f,"getHeight",function() return function() return me:geometry().footer end end)
+    self:patch(f,"applyFooterMode",function(old)
+        return function(footer,mode)
+            old(footer,mode)
+            me.old_visible=v.footer_visible
+            v.footer_visible=true
+        end
+    end)
+    self:patch(f,"paintTo",function() return function(_,bb,x,y) me:paintFooter(bb,x,y) end end)
+    self:patch(f,"updateFooterText",function()
+        return function(_,force,full) if force then me:refresh(full) end end
+    end)
+    self:patch(f,"TapFooter",function()
+        return function(_,ges)
+            local g=me:geometry();local p=ges and ges.pos
+            if not p or p.y<g.h-g.footer then return false end
+            if p.y<=g.h-g.footer+g.text_y then
+                local ratio=Layout.progress((p.x-g.margin)/(g.w-2*g.margin))
+                me.ui:handleEvent(Event:new("GotoPercent",ratio*100))
+            else
+                me.ui:handleEvent(Event:new("ShowSkimtoDialog"))
+            end
+            return true
+        end
+    end)
+    self:patch(f,"onHoldFooter",function()
+        return function(_,ges)
+            local g=me:geometry();local p=ges and ges.pos
+            if not p or p.y<g.h-g.footer then return false end
+            me.ui:handleEvent(Event:new("ShowSkimtoDialog"));return true
+        end
+    end)
+    v:registerViewModule("readerx_header",{paintTo=function(_,bb,x,y) me:paintHeader(bb,x,y) end})
+    self:reflow()
+    self:scheduleClock()
+    return true
+end
+function R:deactivate(reflow)
+    if not self.active then return end
+    self.active=false
+    if self.clock_job then UI:unschedule(self.clock_job) end
+    local v,d=self.view,self.ui and self.ui.document
+    self:restorePatches()
+    if v and v.view_modules then v.view_modules.readerx_header=nil end
+    if v and v.footer then
+        v.footer.reclaim_height=v.footer.settings.reclaim_height
+        v.footer_visible=self.old_visible
+        v.footer.visibility_change=nil
+    end
+    self:freeText()
+    if d and reflow then
+        local status=d.configurable and d.configurable.status_line or self.old_status or 1
+        d:setStatusLineProp(status)
+        if self.ui.rolling then self.ui.rolling.cre_top_bar_enabled=status==0 end
+        self:reflow()
+        if v.footer then
+            v.footer:applyFooterMode(v.footer.mode)
+            v.footer:onUpdateFooter(false)
+        end
+    end
+end
+function R:scheduleClock()
+    if not self.clock_job then
+        self.clock_job=function()
+            if self.active then self:refresh(false);self:scheduleClock() end
+        end
+    end
+    UI:unschedule(self.clock_job)
+    if self.active then UI:scheduleIn(61-tonumber(os.date("%S")),self.clock_job) end
+end
+function R:sync()
+    if self.enabled and self:supported() then
+        if not self.active then
+            local ok,err=xpcall(function() self:activate() end,debug.traceback)
+            if not ok then
+                logger.warn("ReaderX activation failed",err)
+                pcall(self.deactivate,self,true)
+            end
+        end
+    elseif self.active then self:deactivate(true) end
+end
+function R:onReaderReady()
+    -- ReaderFooter has completed its own initialization by this point.
+    self:sync()
+end
+function R:onChangeViewMode()
+    UI:nextTick(function() if not self.closed then self:sync() end end)
+end
+function R:onSetDimensions()
+    if self.active then
+        self:freeText()
+        UI:nextTick(function() if self.active and not self.closed then self:reflow() end end)
+    end
+end
+function R:onTocReset() self.chapter_data=nil end
+function R:onDocumentRerendered() self.chapter_data=nil end
+function R:onResume()
+    if self.active then self:refresh(false);self:scheduleClock() end
+end
+function R:onCloseDocument() self:deactivate(false) end
+function R:onCloseWidget() self.closed=true;self:deactivate(false);self:freeText() end
+function R:addToMainMenu(items)
+    local me=self
+    local function size(n,label)
+        return {text=label,checked_func=function() return me.scale==n end,
+            callback=function()
+                me.scale=n;save("scale",n);me:freeText();if me.active then me:reflow() end
+            end}
+    end
+    items.readerx={text="ReaderX",sorting_hint="tools",sub_item_table={
+        {text=l("Интерфейс чтения AlReaderX","AlReaderX reading layout"),
+            checked_func=function() return me.enabled end,
+            callback=function() me.enabled=not me.enabled;save("enabled",me.enabled);me:sync() end},
+        {text=l("Размер служебного текста","Status text size"),sub_item_table={
+            size(80,l("Мелкий","Small")),size(100,l("Обычный","Normal")),size(130,l("Крупный","Large"))}},
+        {text=l("Отметки глав на шкале","Chapter markers on ruler"),
+            checked_func=function() return me.chapter_ticks end,
+            callback=function() me.chapter_ticks=not me.chapter_ticks;save("chapter_ticks",me.chapter_ticks);if me.active then me:refresh(true) end end},
+        {text=l("О плагине","About"),callback=function()
+            UI:show(require("ui/widget/infomessage"):new{text=l("ReaderX 1.0 beta.1\nОтдельный интерфейс для постраничного чтения FB2/EPUB и других форматов CREngine.\nPDF и непрерывная прокрутка сохраняют штатный интерфейс.",
+                "ReaderX 1.0 beta.1\nStandalone layout for paginated CREngine documents.\nPDF and continuous scroll retain the native interface.")})
+        end},
+    }}
+end
+return R

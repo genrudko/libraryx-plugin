@@ -1,1 +1,0 @@
-PASS UI scan finished; elapsed=7.5329 s; Trapper info calls=10; books=3000

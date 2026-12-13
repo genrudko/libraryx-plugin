@@ -1,7 +1,3 @@
-*.sqlite3
-*.sqlite3-*
-*.zip
-*.log
-.tmp/
 dist/
-.tools/
+qa.exit
+qa-driver.log
