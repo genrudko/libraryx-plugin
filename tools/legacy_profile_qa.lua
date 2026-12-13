@@ -1,0 +1,17 @@
+return function(plugin,base)
+ local UI=require("ui/uimanager")
+ local f=assert(io.open(base.."/legacy-profile-qa.log","w"))
+ UI:scheduleIn(.7,function()
+  local ok,err=xpcall(function()
+   assert(plugin.styles and not plugin.legacy_styles)
+   assert(plugin.styles.global_profile.heading.size==165)
+   assert(plugin.styles.persisted.heading.size==165)
+   assert(plugin.ui.styletweak:getCssText():find("165%",1,true))
+   assert(plugin.styles.named_profiles.profiles[1].name=="Old preset")
+   assert(plugin.zones.profile.short[2]==17)
+   f:write("PASS old CrossReader global style, named profile and tap mapping loaded without old plugins\n")
+  end,debug.traceback)
+  if not ok then f:write("FAIL ",err,"\n") end
+  f:close();UI:quit(ok and 0 or 1)
+ end)
+end

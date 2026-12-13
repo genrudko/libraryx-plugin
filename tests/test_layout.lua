@@ -11,3 +11,8 @@ local v=L.labels{title="Книга",author="Автор",progress=.0126,page=7,to
 assert(v.header=="Книга • Автор" and v.left=="01,26%   7/480" and v.center=="[6/14] Глава 1" and v.right=="98%   19:30")
 assert(L.progress(-1)==0 and L.progress(2)==1 and L.progress(0/0)==0)
 print("ReaderX layout: PASS")
+local a=L.make(1236,1648,100,{top_edge=7,bottom_edge=12,top_gap=0,bottom_gap=4})
+assert(a.top_edge==14 and a.bottom_edge==25 and a.header==a.header_content+14 and a.footer==a.footer_content+25)
+assert(a.top_gap==0 and a.bottom_gap==8)
+assert(L.offset(0,nil)==0 and L.offset(-1,nil)==nil and L.offset(49,nil)==nil)
+print("ReaderX independent spacing: PASS")

@@ -1,12 +1,24 @@
 -- Geometry in physical pixels, proportional to the shorter screen side.
 local M={}
-function M.make(w,h,scale)
+function M.offset(v,default)
+    if type(v)~="number" or v~=v or v<0 or v>48 then return default end
+    return math.floor(v+.5)
+end
+function M.make(w,h,scale,spacing)
+    spacing=spacing or {}
     local unit=math.min(w,h)/600
     local function px(n) return math.max(1,math.floor(n*unit+.5)) end
     local font=px(12.5*(scale or 100)/100)
     local head=math.max(px(18),font+px(5))
     local foot=math.max(px(33),font+px(20))
-    return {w=w,h=h,px=px,font=font,header=head,footer=foot,
+    local function inset(n) return math.floor(n*unit+.5) end
+    local te=inset(M.offset(spacing.top_edge,0))
+    local be=inset(M.offset(spacing.bottom_edge,0))
+    local tg=M.offset(spacing.top_gap,nil)
+    local bg=M.offset(spacing.bottom_gap,nil)
+    return {w=w,h=h,px=px,font=font,header=head+te,footer=foot+be,
+        header_content=head,footer_content=foot,top_edge=te,bottom_edge=be,
+        top_gap=tg and inset(tg),bottom_gap=bg and inset(bg),
         margin=px(8),ruler_y=px(9),ruler_tick=px(4),text_y=px(16)}
 end
 function M.zones(g,left_w,right_w)

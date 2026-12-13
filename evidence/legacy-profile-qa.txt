@@ -1,0 +1,1 @@
+PASS old CrossReader global style, named profile and tap mapping loaded without old plugins

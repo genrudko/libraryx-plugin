@@ -11,7 +11,7 @@ local Text=require("ui/widget/textwidget")
 local Event=require("ui/event")
 local Layout=require("readerxlayout")
 local logger=require("logger")
-local R=WidgetContainer:extend{ name="readerx" }
+local R=WidgetContainer:extend{ name="readerx", is_doc_only=true }
 local function setting(k,d) return G_reader_settings:readSetting("readerx_"..k,d) end
 local function save(k,v) G_reader_settings:saveSetting("readerx_"..k,v);G_reader_settings:flush() end
 local function ru() return tostring(G_reader_settings:readSetting("language","en")):lower():sub(1,2)=="ru" end
@@ -29,10 +29,14 @@ function R:init()
     self.scale=tonumber(setting("scale",100)) or 100
     self.scale=math.max(80,math.min(130,self.scale))
     self.chapter_ticks=setting("chapter_ticks",false)
-    if self.ui and self.ui.menu then self.ui.menu:registerToMainMenu(self) end
+    self.spacing={}
+    for _,k in ipairs{"top_edge","bottom_edge","top_gap","bottom_gap"} do
+        self.spacing[k]=Layout.offset(setting(k,nil),nil)
+    end
+    if self.ui and self.ui.menu then self.ui.menu:registerToMainMenu(self);self.ui.menu.tab_item_table=nil end
 end
 function R:geometry()
-    return Layout.make(Screen:getWidth(),Screen:getHeight(),self.scale)
+    return Layout.make(Screen:getWidth(),Screen:getHeight(),self.scale,self.spacing)
 end
 function R:freeText()
     for _,v in pairs(self.texts or {}) do v.widget:free() end
@@ -50,7 +54,7 @@ function R:widget(key,value,limit,g)
     if old and old.sig==sig then return old.widget end
     if old then old.widget:free() end
     local widget=Text:new{text=value,face=self:face(g),padding=0,
-        max_width=limit,fgcolor=BB.COLOR_GRAY_6}
+        max_width=limit,fgcolor=BB.COLOR_BLACK}
     self.texts[key]={sig=sig,widget=widget}
     return widget
 end
@@ -90,7 +94,7 @@ function R:paintHeader(bb,x,y)
     local s=widget:getSize()
     -- Leave corners alone, preserving the native bookmark dogear.
     bb:paintRect(x+corner,y,g.w-2*corner,g.header,BB.COLOR_WHITE)
-    widget:paintTo(bb,x+math.floor((g.w-s.w)/2),y+math.max(0,math.floor((g.header-s.h)/2)))
+    widget:paintTo(bb,x+math.floor((g.w-s.w)/2),y+g.top_edge+math.max(0,math.floor((g.header_content-s.h)/2)))
 end
 function R:paintFooter(bb,x,y)
     if not self.active then return end
@@ -101,7 +105,7 @@ function R:paintFooter(bb,x,y)
     local labels=Layout.labels(data)
     local rx=x+g.margin;local rw=g.w-2*g.margin
     local ry=top+g.ruler_y
-    local line=math.max(1,g.px(.65));local strong=BB.COLOR_GRAY_5
+    local line=math.max(1,g.px(.65));local strong=BB.COLOR_BLACK
     bb:paintRect(rx,ry,rw,line,strong)
     for i=0,32 do
         local pos=math.min(rw-1,math.floor(rw*i/32))
@@ -115,13 +119,13 @@ function R:paintFooter(bb,x,y)
             p=finite(p)
             if p then
                 local pos=math.floor((rw-1)*Layout.progress(p/math.max(1,data.total)))
-                bb:paintRect(rx+pos,ry-g.px(6),line,g.px(12),BB.COLOR_GRAY_3)
+                bb:paintRect(rx+pos,ry-g.px(6),line,g.px(12),BB.COLOR_BLACK)
             end
         end
     end
     local marker=math.floor((rw-1)*Layout.progress(data.progress))
-    if marker>0 then bb:paintRect(rx,ry-line,marker+1,line*3,BB.COLOR_GRAY_3) end
-    bb:paintRect(rx+marker,ry-g.px(3),math.min(g.px(3),rw-marker),g.px(6)+line,BB.COLOR_GRAY_3)
+    if marker>0 then bb:paintRect(rx,ry-line,marker+1,line*3,BB.COLOR_BLACK) end
+    bb:paintRect(rx+marker,ry-g.px(3),math.min(g.px(3),rw-marker),g.px(6)+line,BB.COLOR_BLACK)
     local left=self:widget("left",labels.left,math.floor(g.w*.32),g)
     local right=self:widget("right",labels.right,math.floor(g.w*.30),g)
     local zones=Layout.zones(g,left:getSize().w,right:getSize().w)
@@ -131,7 +135,7 @@ function R:paintFooter(bb,x,y)
         local xx=z.x
         if align=="center" then xx=xx+math.floor((z.w-sz.w)/2)
         elseif align=="right" then xx=xx+z.w-sz.w end
-        local line_h=g.footer-g.text_y
+        local line_h=g.footer_content-g.text_y
         w:paintTo(bb,x+xx,top+g.text_y+math.max(0,math.floor((line_h-sz.h)/2)))
     end
     paint(left,zones.left,"left");paint(center,zones.center,"center");paint(right,zones.right,"right")
@@ -180,7 +184,9 @@ function R:activate()
             -- Stock footer preferences may be adjusted while ReaderX is on.
             -- Guarantee its reserved area even when native overlap was enabled.
             if f.reclaim_height then bottom=bottom+g.footer end
-            return old(doc,left,math.max(top,g.header+g.px(3)),right,bottom)
+            local topmargin=g.top_gap and g.header+g.top_gap or math.max(top,g.header+g.px(3))
+            local bottommargin=g.bottom_gap and g.footer+g.bottom_gap or math.max(bottom,g.footer)
+            return old(doc,left,topmargin,right,bottommargin)
         end
     end)
     self:patch(d,"setStatusLineProp",function(old)
@@ -225,6 +231,17 @@ function R:activate()
         end
     end)
     v:registerViewModule("readerx_header",{paintTo=function(_,bb,x,y) me:paintHeader(bb,x,y) end})
+    if Device:isTouchDevice() and not self.panel_zones_registered then
+        self.ui:registerTouchZones({
+            {id="readerx_footer_tap",ges="tap",screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=1},
+                overrides={"readerfooter_tap","tap_forward","tap_backward","readerconfigmenu_tap","readerconfigmenu_ext_tap"},
+                handler=function(ges) if me.active then return f:TapFooter(ges) end return false end},
+            {id="readerx_footer_hold",ges="hold",screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=1},
+                overrides={"readerfooter_hold","readerhighlight_hold"},
+                handler=function(ges) if me.active then return f:onHoldFooter(ges) end return false end},
+        })
+        self.panel_zones_registered=true
+    end
     self:reflow()
     self:scheduleClock()
     return true
@@ -273,9 +290,33 @@ function R:sync()
         end
     elseif self.active then self:deactivate(true) end
 end
+function R:setupExtras()
+    if self.extras_ready then return end
+    self.extras_ready=true
+    local function build(folder)
+        local class=dofile(self.path.."/"..folder.."/main.lua")
+        return class:new{path=self.path.."/"..folder,ui=self.ui,view=self.view,
+            dialog=self.dialog,document=self.ui.document,readerx=self}
+    end
+    -- Existing plugins may still be installed. Reuse them rather than
+    -- installing a second CSS wrapper or a second tap map.
+    if self.ui.crossreaderstyles then
+        self.styles=self.ui.crossreaderstyles;self.legacy_styles=true
+    elseif self.ui.rolling and self.ui.styletweak and self.ui.doc_settings then
+        local ok,mod=pcall(build,"styles")
+        if ok then self.styles=mod;mod:onReaderReady() else logger.warn("ReaderX styles unavailable",mod) end
+    end
+    if self.ui.crossreaderzones then
+        self.zones=self.ui.crossreaderzones;self.legacy_zones=true
+    else
+        local ok,mod=pcall(build,"zones")
+        if ok then self.zones=mod;mod:onReaderReady() else logger.warn("ReaderX zones unavailable",mod) end
+    end
+    self.ui.menu.tab_item_table=nil
+end
 function R:onReaderReady()
-    -- ReaderFooter has completed its own initialization by this point.
     self:sync()
+    self:setupExtras()
 end
 function R:onChangeViewMode()
     UI:nextTick(function() if not self.closed then self:sync() end end)
@@ -291,8 +332,47 @@ function R:onDocumentRerendered() self.chapter_data=nil end
 function R:onResume()
     if self.active then self:refresh(false);self:scheduleClock() end
 end
-function R:onCloseDocument() self:deactivate(false) end
+function R:onCloseDocument()
+    if self.styles and not self.legacy_styles then self.styles:onCloseDocument() end
+    self:deactivate(false)
+end
 function R:onCloseWidget() self.closed=true;self:deactivate(false);self:freeText() end
+function R:setSpacing(key,value)
+    self.spacing[key]=Layout.offset(value,nil)
+    if self.spacing[key]==nil then
+        G_reader_settings:delSetting("readerx_"..key);G_reader_settings:flush()
+    else save(key,self.spacing[key]) end
+    if self.active then self:reflow() end
+end
+function R:spacingMenu()
+    local items={}
+    local function offset(key,label,auto)
+        return {text_func=function()
+            local v=self.spacing[key]
+            return label..": "..(v==nil and auto and l("как в KOReader","native") or tostring(v or 0))
+        end,callback=function()
+            local w=require("ui/widget/spinwidget"):new{
+                title_text=label,value=self.spacing[key] or 0,value_min=0,value_max=48,
+                value_step=1,value_hold_step=5,precision="%d",wrap=false,
+                info_text=l("Единицы масштабируются по размеру экрана.","Units scale with screen size."),
+                callback=function(widget) self:setSpacing(key,widget.value) end,
+                ok_always_enabled=true,
+            }
+            UI:show(w)
+        end}
+    end
+    items[#items+1]=offset("top_edge",l("Отступ верхней строки от края","Header inset from edge"))
+    items[#items+1]=offset("bottom_edge",l("Отступ нижней строки от края","Footer inset from edge"))
+    items[#items+1]=offset("top_gap",l("От верхней строки до текста","Header to text gap"),true)
+    items[#items+1]=offset("bottom_gap",l("От текста до нижней панели","Text to footer gap"),true)
+    items[#items+1]={text=l("Сбросить отступы ReaderX","Reset ReaderX spacing"),callback=function()
+        self.spacing={}
+        for _,k in ipairs{"top_edge","bottom_edge","top_gap","bottom_gap"} do G_reader_settings:delSetting("readerx_"..k) end
+        G_reader_settings:flush()
+        if self.active then self:reflow() end
+    end}
+    return items
+end
 function R:addToMainMenu(items)
     local me=self
     local function size(n,label)
@@ -301,19 +381,30 @@ function R:addToMainMenu(items)
                 me.scale=n;save("scale",n);me:freeText();if me.active then me:reflow() end
             end}
     end
-    items.readerx={text="ReaderX",sorting_hint="tools",sub_item_table={
+    local menu={
         {text=l("Интерфейс чтения AlReaderX","AlReaderX reading layout"),
             checked_func=function() return me.enabled end,
             callback=function() me.enabled=not me.enabled;save("enabled",me.enabled);me:sync() end},
         {text=l("Размер служебного текста","Status text size"),sub_item_table={
             size(80,l("Мелкий","Small")),size(100,l("Обычный","Normal")),size(130,l("Крупный","Large"))}},
+        {text=l("Отступы и поля ReaderX","ReaderX spacing"),sub_item_table=self:spacingMenu()},
         {text=l("Отметки глав на шкале","Chapter markers on ruler"),
             checked_func=function() return me.chapter_ticks end,
             callback=function() me.chapter_ticks=not me.chapter_ticks;save("chapter_ticks",me.chapter_ticks);if me.active then me:refresh(true) end end},
-        {text=l("О плагине","About"),callback=function()
-            UI:show(require("ui/widget/infomessage"):new{text=l("ReaderX 1.0 beta.1\nОтдельный интерфейс для постраничного чтения FB2/EPUB и других форматов CREngine.\nPDF и непрерывная прокрутка сохраняют штатный интерфейс.",
-                "ReaderX 1.0 beta.1\nStandalone layout for paginated CREngine documents.\nPDF and continuous scroll retain the native interface.")})
-        end},
-    }}
+    }
+    if self.styles then menu[#menu+1]={text=l("Оформление текста и профили","Text styles and profiles"),callback=function() me.styles:openEditor() end} end
+    if self.ui.font and self.ui.typeset and self.ui.rolling then
+        menu[#menu+1]={text=l("Точная настройка типографики","Precise typography"),sub_item_table=require("readerxtypography").menu(self)}
+    end
+    if self.zones then
+        menu[#menu+1]={text=l("Зоны касания 3 × 3","3 × 3 tap zones"),callback=function() me.zones:_showEditor() end}
+        menu[#menu+1]={text=l("Быстрая панель","Quick actions"),callback=function() me.zones:_quickPanel() end}
+        menu[#menu+1]={text=l("Настройка быстрой панели","Edit quick actions"),callback=function() me.zones:_showQuickMenuEditor() end}
+    end
+    menu[#menu+1]={text=l("О плагине","About"),callback=function()
+        UI:show(require("ui/widget/infomessage"):new{text=l("ReaderX 1.0 beta.2\nКолонтитулы, оформление текста, профили, типографика, зоны касания и быстрая панель.\nPDF и непрерывная прокрутка сохраняют штатные колонтитулы.",
+            "ReaderX 1.0 beta.2\nReading layout, styles, profiles, typography, tap zones and quick actions.\nPDF and continuous scroll retain native header and footer.")})
+    end}
+    items.readerx={text="ReaderX",sorting_hint="tools",sub_item_table=menu}
 end
 return R

@@ -1,0 +1,8 @@
+600x800
+PASS persisted four offsets and quick action layout
+PASS real typography numeric dialogs apply native settings
+PASS integrated grid does not intercept panel
+1236x1648
+PASS persisted four offsets and quick action layout
+PASS real typography numeric dialogs apply native settings
+PASS integrated grid does not intercept panel
