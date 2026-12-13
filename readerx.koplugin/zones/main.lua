@@ -92,6 +92,9 @@ local EXTRA={
  font_smaller={"Smaller text","Уменьшить шрифт","DecreaseFontSize"},
  orientation={"Toggle orientation","Сменить ориентацию","SwapRotation"},
  edit_panel={"Edit quick panel","Настроить быструю панель"},
+ deluxe_push={"Deluxe-Sync: push position","Deluxe-Sync: отправить позицию","DeluxeSyncPushProgress"},
+ deluxe_pull={"Deluxe-Sync: pull position","Deluxe-Sync: получить позицию","DeluxeSyncPullProgress"},
+ deluxe_auto={"Deluxe-Sync: toggle auto-sync","Deluxe-Sync: переключить автосинхронизацию","DeluxeSyncToggleAutoSync"},
 }
 for a,v in pairs(EXTRA) do QUICK_LABELS[a]={v[1],v[2]} end
 QUICK_LABELS.previous_page={"Previous page","Предыдущая страница"}
@@ -194,6 +197,7 @@ function CrossReaderZones:_setQuickMenu(next)
     return true
 end
 function CrossReaderZones:_quickAvailable(action)
+    if action=="deluxe_push" or action=="deluxe_pull" or action=="deluxe_auto" then return require("readerxsync").available(self.ui,action) end
     if action=="none" then return false end
     if action=="frontlight" or action=="light_toggle" then return Device:hasFrontlight() end
     if action=="wifi_toggle" then return Device:hasWifiToggle() end

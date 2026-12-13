@@ -1,0 +1,36 @@
+600x800
+PASS active with reserved margins 21 48 18 33 
+PASS page progress and chapter 7 352 Глава 1. Дорога к реке 7 11 
+PASS disable restores stock reader and position 
+PASS reenable preserves position 
+PASS continuous scroll uses native interface 
+PASS paged mode reactivates 
+PASS ruler tap navigates accurately 179 352 
+PASS normal text area tap not intercepted 
+PASS large status text keeps reserved margins 
+PASS chapter markers and normal scale 
+PASS unified native menu and independent modules 
+PASS black text and four independent offsets 25 48 
+PASS style preview, verified per-book save and named profile 
+PASS style reset and named profile removal 
+PASS quick panel, editing and opt-in tap grid 
+PASS precise native typography controls 
+PASS TOTAL 16 
+1236x1648
+PASS active with reserved margins 43 99 37 68 
+PASS page progress and chapter 7 352 Глава 1. Дорога к реке 7 11 
+PASS disable restores stock reader and position 
+PASS reenable preserves position 
+PASS continuous scroll uses native interface 
+PASS paged mode reactivates 
+PASS ruler tap navigates accurately 195 384 
+PASS normal text area tap not intercepted 
+PASS large status text keeps reserved margins 
+PASS chapter markers and normal scale 
+PASS unified native menu and independent modules 
+PASS black text and four independent offsets 51 99 
+PASS style preview, verified per-book save and named profile 
+PASS style reset and named profile removal 
+PASS quick panel, editing and opt-in tap grid 
+PASS precise native typography controls 
+PASS TOTAL 16 

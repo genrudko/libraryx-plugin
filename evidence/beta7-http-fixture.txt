@@ -1,0 +1,14 @@
+"PUT /syncs/progress HTTP/1.1" 200 -
+"GET /syncs/progress/4d8a63b896056acf44a49c8ec6a895b7 HTTP/1.1" 200 -
+"GET /syncs/progress/4d8a63b896056acf44a49c8ec6a895b7 HTTP/1.1" 200 -
+"PUT /syncs/progress HTTP/1.1" 401 -
+"PUT /syncs/progress HTTP/1.1" 500 -
+"GET /api/v1/capabilities HTTP/1.1" 404 -
+"PUT /syncs/progress HTTP/1.1" 200 -
+"PUT /syncs/progress HTTP/1.1" 200 -
+"GET /syncs/progress/4d8a63b896056acf44a49c8ec6a895b7 HTTP/1.1" 200 -
+"GET /syncs/progress/4d8a63b896056acf44a49c8ec6a895b7 HTTP/1.1" 200 -
+"PUT /syncs/progress HTTP/1.1" 401 -
+"PUT /syncs/progress HTTP/1.1" 500 -
+"GET /api/v1/capabilities HTTP/1.1" 404 -
+"PUT /syncs/progress HTTP/1.1" 200 -

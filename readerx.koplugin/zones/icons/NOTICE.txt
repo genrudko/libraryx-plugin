@@ -42,3 +42,6 @@ font_smaller: content/remove/materialicons/24px.svg
 orientation: device/screen_rotation/materialicons/24px.svg
 edit_panel: image/tune/materialicons/24px.svg
 none: content/add/materialicons/24px.svg
+deluxe_push: file/cloud_upload/materialicons/24px.svg
+deluxe_pull: file/cloud_download/materialicons/24px.svg
+deluxe_auto: notification/sync/materialicons/24px.svg

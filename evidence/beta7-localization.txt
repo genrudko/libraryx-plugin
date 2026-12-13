@@ -1,0 +1,1 @@
+PASS 407 translated entries; all 361 literal I18N calls covered; placeholders preserved

@@ -10,6 +10,9 @@ local Font=require("ui/font")
 local Text=require("ui/widget/textwidget")
 local Event=require("ui/event")
 local Layout=require("readerxlayout")
+local Sync=require("readerxsync")
+local Network=require("ui/network/manager")
+local Image=require("ui/widget/imagewidget")
 local logger=require("logger")
 local R=WidgetContainer:extend{ name="readerx", is_doc_only=true }
 local function setting(k,d) return G_reader_settings:readSetting("readerx_"..k,d) end
@@ -24,7 +27,9 @@ local function safe(obj,key,...)
     end
 end
 function R:init()
-    self.texts={};self.patches={}
+    self.texts={};self.status_images={};self.patches={}
+    self.show_wifi=setting("show_wifi",true)
+    self.show_sync=setting("show_sync",true)
     self.enabled=setting("enabled",true)
     self.scale=tonumber(setting("scale",100)) or 100
     self.scale=math.max(80,math.min(130,self.scale))
@@ -41,6 +46,8 @@ end
 function R:freeText()
     for _,v in pairs(self.texts or {}) do v.widget:free() end
     self.texts={}
+    for _,v in pairs(self.status_images or {}) do v.widget:free() end
+    self.status_images={}
 end
 function R:face(g)
     local dpi=math.max(.01,Screen:scaleBySize(100)/100)
@@ -105,6 +112,52 @@ function R:chapterMarkers(total,width)
     end
     return c.ticks
 end
+function R:statusIcon(key,name,g)
+    if not name then return nil end
+    local size=math.max(g.px(10),g.font)
+    local cache=self.status_images[key]
+    if cache and cache.name==name and cache.size==size then return cache.widget end
+    if cache then cache.widget:free() end
+    local icon=Image:new{file=self.path.."/statusicons/"..name..".svg",width=size,height=size,alpha=true,is_icon=true}
+    self.status_images[key]={name=name,size=size,widget=icon}
+    return icon
+end
+function R:wifiState()
+    if not self.show_wifi or not Device:hasWifiToggle() then return nil end
+    if not Network:getWifiState() then return "wifi_off" end
+    return Network:getConnectionState() and "wifi_on" or "wifi_wait"
+end
+function R:syncState()
+    if not self.show_sync or not Sync.find(self.ui) then return nil end
+    local state=self.sync_bridge and safe(self.sync_bridge,"state") or "idle"
+    return "sync_"..(state or "idle")
+end
+function R:statusRefresh()
+    if self.status_refresh_pending or self.closed then return end
+    self.status_refresh_pending=true
+    UI:nextTick(function()
+        self.status_refresh_pending=false
+        if self.closed or not self.active or self.suspended or Device.screen_saver_mode then return end
+        if UI:getTopmostVisibleWidget()==self.ui then
+            self:refresh(false)
+        else
+            -- Let UIManager repaint the reader and any overlapping modal in
+            -- stack order; only request a physical refresh of the footer.
+            local g=self:geometry()
+            UI:setDirty(self.ui,"ui",Geom:new{x=0,y=g.h-g.footer,w=g.w,h=g.footer})
+        end
+    end)
+end
+function R:attachSync()
+    if not self.sync_bridge then
+        self.sync_bridge=Sync.attach(Sync.find(self.ui),function() self:statusRefresh() end)
+    end
+end
+function R:detachSync()
+    if self.sync_bridge then self.sync_bridge:close();self.sync_bridge=nil end
+end
+function R:onNetworkConnected() self:statusRefresh() end
+R.onNetworkDisconnected=R.onNetworkConnected
 function R:paintFooter(bb,x,y)
     if not self.active then return end
     local g=self:geometry()
@@ -129,19 +182,26 @@ function R:paintFooter(bb,x,y)
     local marker=math.floor((rw-1)*Layout.progress(data.progress))
     if marker>0 then bb:paintRect(rx,ry-line,marker+1,line*3,BB.COLOR_BLACK) end
     bb:paintRect(rx+marker,ry-g.px(3),math.min(g.px(3),rw-marker),g.px(6)+line,BB.COLOR_BLACK)
-    local left=self:widget("left",labels.left,math.floor(g.w*.32),g)
-    local right=self:widget("right",labels.right,math.floor(g.w*.30),g)
-    local zones=Layout.zones(g,left:getSize().w,right:getSize().w)
+    local sync=self:statusIcon("sync",self:syncState(),g)
+    local wifi=self:statusIcon("wifi",self:wifiState(),g)
+    local gap=g.px(3)
+    local sw=sync and sync:getSize().w+gap or 0
+    local ww=wifi and wifi:getSize().w+gap or 0
+    local left=self:widget("left",labels.left,math.max(1,math.floor(g.w*.32)-sw),g)
+    local right=self:widget("right",labels.right,math.max(1,math.floor(g.w*.30)-ww),g)
+    local zones=Layout.zones(g,left:getSize().w+sw,right:getSize().w+ww)
     local center=self:widget("center",labels.center,zones.center.w,g)
-    local function paint(w,z,align)
+    local function draw(w,xx)
         local sz=w:getSize()
-        local xx=z.x
-        if align=="center" then xx=xx+math.floor((z.w-sz.w)/2)
-        elseif align=="right" then xx=xx+z.w-sz.w end
         local line_h=g.footer_content-g.text_y
         w:paintTo(bb,x+xx,top+g.text_y+math.max(0,math.floor((line_h-sz.h)/2)))
     end
-    paint(left,zones.left,"left");paint(center,zones.center,"center");paint(right,zones.right,"right")
+    draw(left,zones.left.x)
+    if sync then draw(sync,zones.left.x+left:getSize().w+gap) end
+    draw(center,zones.center.x+math.floor((zones.center.w-center:getSize().w)/2))
+    local right_x=zones.right.x+zones.right.w-right:getSize().w
+    if wifi then draw(wifi,right_x-ww) end
+    draw(right,right_x)
 end
 function R:patch(obj,key,fn)
     local old=obj[key];local raw=rawget(obj,key)
@@ -276,7 +336,10 @@ end
 function R:scheduleClock()
     if not self.clock_job then
         self.clock_job=function()
-            if self.active then self:refresh(false);self:scheduleClock() end
+            if self.active then
+                if Device:hasWifiToggle() then pcall(Network.queryNetworkState,Network) end
+                self:refresh(false);self:scheduleClock()
+            end
         end
     end
     UI:unschedule(self.clock_job)
@@ -318,6 +381,7 @@ function R:setupExtras()
     self.ui.menu.tab_item_table=nil
 end
 function R:onReaderReady()
+    self:attachSync()
     self:sync()
     self:setupExtras()
     UI:nextTick(function()
@@ -341,6 +405,7 @@ function R:onSuspend()
 end
 function R:onResume()
     self.suspended=false
+    if Device:hasWifiToggle() then pcall(Network.queryNetworkState,Network) end
     if self.active and not Device.screen_saver_mode then self:refresh(false);self:scheduleClock() end
 end
 function R:onOutOfScreenSaver()
@@ -349,10 +414,11 @@ function R:onOutOfScreenSaver()
     end)
 end
 function R:onCloseDocument()
+    self:detachSync()
     if self.styles and not self.legacy_styles then self.styles:onCloseDocument() end
     self:deactivate(false)
 end
-function R:onCloseWidget() self.closed=true;self:deactivate(false);self:freeText() end
+function R:onCloseWidget() self.closed=true;self:detachSync();self:deactivate(false);self:freeText() end
 function R:setSpacing(key,value)
     self.spacing[key]=Layout.offset(value,nil)
     if self.spacing[key]==nil then
@@ -404,6 +470,15 @@ function R:addToMainMenu(items)
         {text=l("Размер служебного текста","Status text size"),sub_item_table={
             size(80,l("Мелкий","Small")),size(100,l("Обычный","Normal")),size(130,l("Крупный","Large"))}},
         {text=l("Отступы и поля ReaderX","ReaderX spacing"),sub_item_table=self:spacingMenu()},
+        {text=l("Индикатор Wi-Fi","Wi-Fi indicator"),checked_func=function() return me.show_wifi end,
+            callback=function() me.show_wifi=not me.show_wifi;save("show_wifi",me.show_wifi);me:refresh(true) end},
+        {text=l("Индикатор Deluxe-Sync","Deluxe-Sync indicator"),checked_func=function() return me.show_sync end,
+            callback=function() me.show_sync=not me.show_sync;save("show_sync",me.show_sync);me:refresh(true) end},
+        {text=l("Расшифровка статуса синхронизации","Sync status legend"),callback=function()
+            UI:show(require("ui/widget/infomessage"):new{text=l(
+                "✓ — текущая позиция отправлена всем включённым серверам.\n↑ — позиция изменилась после отправки.\n↓ — удалённая позиция получена, но не обязательно принята.\nКруговые стрелки — обмен идёт.\nЧасы — запись в очереди.\n! — ошибка.\nПоловина круга — разные результаты серверов.\nПунктирная стрелка — сервер не вернул позицию.\nКруг с чертой — результат неизвестен в этом сеансе.\nСтатус не подтверждает, что другое устройство уже получило позицию.",
+                "Check: current position sent to every enabled server.\nUp: local position changed since push.\nDown: remote position fetched, not necessarily accepted.\nCircular arrows: request active.\nClock: queued.\n!: error.\nHalf circle: mixed server results.\nDashed arrow: no remote record.\nDash in circle: no known result this session.\nDoes not confirm delivery to another device.")})
+        end},
         {text=l("Отметки подглав на шкале","Subchapter markers on ruler"),
             checked_func=function() return me.subchapter_ticks end,
             callback=function() me.subchapter_ticks=not me.subchapter_ticks;save("subchapter_ticks",me.subchapter_ticks);me.chapter_marker_cache=nil;if me.active then me:refresh(true) end end},
@@ -418,8 +493,8 @@ function R:addToMainMenu(items)
         menu[#menu+1]={text=l("Настройка быстрой панели","Edit quick actions"),callback=function() me.zones:_showQuickMenuEditor() end}
     end
     menu[#menu+1]={text=l("О плагине","About"),callback=function()
-        UI:show(require("ui/widget/infomessage"):new{text=l("ReaderX 1.0 beta.6\nКолонтитулы, оформление текста, профили, типографика, зоны касания и быстрая панель.\nPDF и непрерывная прокрутка сохраняют штатные колонтитулы.",
-            "ReaderX 1.0 beta.6\nReading layout, styles, profiles, typography, tap zones and quick actions.\nPDF and continuous scroll retain native header and footer.")})
+        UI:show(require("ui/widget/infomessage"):new{text=l("ReaderX 1.0 beta.7\nКолонтитулы, оформление текста, профили, типографика, зоны касания и быстрая панель.\nPDF и непрерывная прокрутка сохраняют штатные колонтитулы.",
+            "ReaderX 1.0 beta.7\nReading layout, styles, profiles, typography, tap zones and quick actions.\nPDF and continuous scroll retain native header and footer.")})
     end}
     items.readerx={text="ReaderX",sorting_hint="tools",sub_item_table=menu}
 end

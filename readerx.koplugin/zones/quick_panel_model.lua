@@ -8,7 +8,7 @@ M.actions={
  "night_mode","energy_sync_progress","sync_settings","backup_settings",
  "first_page","last_page","skim","book_map","book_info","book_description","dictionary",
  "frontlight","light_toggle","wifi_toggle","full_refresh","font_bigger","font_smaller",
- "orientation","edit_panel",
+ "orientation","edit_panel","deluxe_push","deluxe_pull","deluxe_auto",
 }
 local allowed={none=true}
 for _,a in ipairs(M.actions) do allowed[a]=true end
