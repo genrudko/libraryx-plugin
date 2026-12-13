@@ -1,0 +1,6 @@
+PASS default next chapter icon
+PASS default previous chapter icon
+PASS default clockwise rotation icon
+PASS default counterclockwise rotation icon
+PASS ten-slot editor changes tenth position
+PASS TOTAL 5
