@@ -1,5 +1,6 @@
 -- Independently implemented catalog traversal and display grouping.
 local C={}
+local M=require("libraryxmetadata")
 function C.dirname(path)
     local p=tostring(path or ""):match("^(.*)/[^/]+$")
     return p=="" and "/" or p
@@ -25,7 +26,7 @@ end
 function C.buckets(rows,initial)
     local out={}
     for _,row in ipairs(rows) do
-        local k=initial(row.name or row.text or "")
+        local k=initial(row.sort_name or row.name or row.text or "")
         local bucket=out[k]
         if not bucket then bucket={rows={},count=0};out[k]=bucket end
         bucket.rows[#bucket.rows+1]=row
@@ -36,9 +37,16 @@ end
 function C.authorBooks(books)
     local series={}
     for _,book in ipairs(books) do
-        if book.series and book.series~="" then
-            local group=series[book.series] or {}
-            series[book.series]=group;group[#group+1]=book
+        local seen={}
+        for _,v in ipairs(M.series(book)) do
+            if not seen[v.path] then
+                local group=series[v.path] or {}
+                series[v.path]=group
+                local copy={}
+                for k,val in pairs(book) do copy[k]=val end
+                copy.series=v.path;copy.series_index=v.number
+                group[#group+1]=copy;seen[v.path]=true
+            end
         end
     end
     return series

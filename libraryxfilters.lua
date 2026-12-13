@@ -1,6 +1,7 @@
 -- Session-independent catalog criteria. One language, format, date and
 -- reading state; explicit include/exclude genre sets. AND between categories.
 local F={}
+local M=require("libraryxmetadata")
 local Groups=require("libraryxgenres")
 local age_days={last_7_days=7,last_14_days=14,last_31_days=31,last_92_days=92,last_183_days=183,last_365_days=365,today=1,last_30_days=30,older=-1}
 F.age_order={"last_7_days","last_14_days","last_31_days","last_92_days","last_183_days","last_365_days"}
@@ -85,7 +86,7 @@ function F.matches(b,state,skip,now,lower)
             or state.status=="unopened_books" and b.last_read_at then return false end
     end
     if skip~="text" and state.text then
-        local hay=lower(table.concat({b.genres or "",b.year or ""},"\n"))
+        local hay=lower(table.concat({b.genres or "",b.date or "",b.publication_year or "",b.year or ""},"\n"))
         if not hay:find(lower(state.text),1,true) then return false end
     end
     return true
@@ -152,7 +153,9 @@ function F.summary(books)
         for name in tostring(b.authors or ""):gmatch("[^\n]+") do
             if not seen[name] then bump(r.authors,name);seen[name]=true end
         end
-        bump(r.series,b.series);bump(r.titles,b.title)
+        local seen_series={}
+        for _,v in ipairs(M.series(b)) do if not seen_series[v.path] then bump(r.series,v.path);seen_series[v.path]=true end end
+        bump(r.titles,b.title)
         bump(r.folders,tostring(b.path or ""):match("^(.*)/[^/]+$"))
     end
     return r

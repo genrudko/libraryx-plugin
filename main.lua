@@ -317,6 +317,7 @@ function LibraryX:_scanLibraryWrapped(root, force_reindex)
         should_cancel = function()
             return cancelled
         end,
+        on_metadata_fallback=function(path,err) Debug.log("metadata fallback",path,err) end,
         on_error = function(path, err)
             Debug.log("scan error", path, err)
         end,
@@ -385,7 +386,7 @@ function LibraryX:_scanLibraryWrapped(root, force_reindex)
             L("indexed"), stats.indexed,
             L("unchanged"), stats.unchanged,
             L("unsupported"), stats.unsupported,
-            L("errors"), stats.errors),
+            L("errors"), stats.errors) .. "\n"..L("metadata_fallback")..": "..tostring(stats.metadata_fallback or 0),
     })
 end
 

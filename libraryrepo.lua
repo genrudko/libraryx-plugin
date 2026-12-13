@@ -1,4 +1,5 @@
 local Storage = require("storage")
+local Metadata=require("libraryxmetadata")
 
 local LibraryRepo = {}
 LibraryRepo.__index = LibraryRepo
@@ -24,6 +25,41 @@ local function collect_rows(stmt, map)
     return out
 end
 
+
+function LibraryRepo:hydrateMetadata(books,full)
+    local db=self.storage:open()
+    local byid={}
+    for _,b in ipairs(books) do byid[b.id]=b;b.series_list={} end
+    for i=1,#books,400 do
+        local ids={}
+        for j=i,math.min(i+399,#books) do ids[#ids+1]=tostring(assert(tonumber(books[j].id))) end
+        local where=" WHERE book_id IN ("..table.concat(ids,",")..")"
+        local stmt=db:prepare("SELECT book_id,source,extraction_error,date,publication_year,publisher,isbn,identifier,version,author_search,             (SELECT COALESCE(NULLIF(am.file_as,''),a.name)              FROM book_authors ba JOIN authors a ON a.id=ba.author_id              LEFT JOIN book_author_metadata am ON am.book_id=ba.book_id AND am.name=a.name              WHERE ba.book_id=book_metadata.book_id ORDER BY ba.ordinal,am.ordinal LIMIT 1)             FROM book_metadata"..where)
+        while true do
+            local r=stmt:step();if not r then break end
+            local b=byid[tonumber(r[1])]
+            b.metadata_source=r[2];b.metadata_error=r[3];b.date=r[4];b.publication_year=r[5];b.publisher=r[6];b.isbn=r[7];b.identifier=r[8];b.version=r[9];b.author_search=r[10];b.author_sort=r[11]
+        end
+        stmt=db:prepare("SELECT book_id,name,path,parent,number,number_text,visible FROM book_series"..where.." ORDER BY book_id,ordinal")
+        while true do
+            local r=stmt:step();if not r then break end
+            local b=byid[tonumber(r[1])]
+            local v={name=r[2],path=r[3],parent=r[4],number=tonumber(r[5]),number_text=r[6]}
+            if tonumber(r[7])==1 then b.series_list[#b.series_list+1]=v
+            elseif full then b.original_series=b.original_series or {};b.original_series[#b.original_series+1]=v end
+        end
+        if full then
+            stmt=db:prepare("SELECT book_id,name,first,middle,last,nickname,file_as FROM book_author_metadata"..where.." ORDER BY book_id,ordinal")
+            while true do
+                local r=stmt:step();if not r then break end
+                local b=byid[tonumber(r[1])]
+                b.author_metadata=b.author_metadata or {}
+                b.author_metadata[#b.author_metadata+1]={name=r[2],first=r[3],middle=r[4],last=r[5],nickname=r[6],file_as=r[7]}
+            end
+        end
+    end
+    return books
+end
 
 function LibraryRepo:upsertBook(book)
     local db = self.storage:open()
@@ -53,8 +89,8 @@ function LibraryRepo:upsertBook(book)
                 format=excluded.format,
                 active=1,
                 last_read_at=COALESCE(excluded.last_read_at,books.last_read_at),
-                percent_finished=excluded.percent_finished,
-                reading_status=excluded.reading_status;
+                percent_finished=COALESCE(excluded.percent_finished,books.percent_finished),
+                reading_status=CASE WHEN excluded.percent_finished IS NULL AND excluded.reading_status='new' THEN COALESCE(books.reading_status,excluded.reading_status) ELSE excluded.reading_status END;
         ]])
         step_done(stmt,
             book.path, book.directory, book.filename, book.filesize, book.filemtime,
@@ -67,6 +103,33 @@ function LibraryRepo:upsertBook(book)
         local id_row = id_stmt:reset():bind(book.path):step()
         assert(id_row and id_row[1], "book row missing after upsert")
         local book_id = id_row[1]
+
+        local rich=book.rich or {}
+        local search={}
+        for _,a in ipairs(rich.authors or {}) do
+            for _,k in ipairs{"name","first","middle","last","nickname","file_as"} do
+                if a[k] and a[k]~="" then search[#search+1]=a[k] end
+            end
+        end
+        step_done(db:prepare([[INSERT OR REPLACE INTO book_metadata
+            (book_id,source,extraction_error,date,publication_year,publisher,isbn,identifier,version,signature,author_search)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?);]]),book_id,rich.source or "native",book.extraction_error,
+            rich.date,rich.publication_year,rich.publisher,rich.isbn,rich.identifier,rich.version,book.metadata_signature,
+            table.concat(search,"\n"))
+        step_done(db:prepare("DELETE FROM book_series WHERE book_id=?;"),book_id)
+        local series_stmt=db:prepare([[INSERT INTO book_series(book_id,ordinal,name,path,parent,number,number_text,visible)
+            VALUES (?,?,?,?,?,?,?,?);]])
+        local ss=book.series_list
+        if not ss or #ss==0 then ss=Metadata.series(book) end
+        for i,v in ipairs(ss) do
+            step_done(series_stmt,book_id,i,v.name,v.path,v.parent,v.number,v.number_text,v.visible==false and 0 or 1)
+        end
+        step_done(db:prepare("DELETE FROM book_author_metadata WHERE book_id=?;"),book_id)
+        local author_meta=db:prepare([[INSERT INTO book_author_metadata(book_id,ordinal,name,first,middle,last,nickname,file_as)
+            VALUES (?,?,?,?,?,?,?,?);]])
+        for i,v in ipairs(rich.authors or {}) do
+            step_done(author_meta,book_id,i,v.name,v.first,v.middle,v.last,v.nickname,v.file_as)
+        end
 
         step_done(db:prepare("DELETE FROM book_authors WHERE book_id = ?;"), book_id)
         local insert_author = db:prepare([[
@@ -144,7 +207,7 @@ function LibraryRepo:touchUnchanged(path, attrs, scan_token, scanned_at, read_st
     local stmt = db:prepare([[
         UPDATE books
         SET filesize=?, filemtime=?, scan_token=?, active=1,
-            last_read_at=COALESCE(?,last_read_at), percent_finished=?, reading_status=?
+            last_read_at=COALESCE(?,last_read_at), percent_finished=COALESCE(?,percent_finished), reading_status=CASE WHEN ?='new' AND last_read_at IS NOT NULL THEN COALESCE(reading_status,'new') ELSE ? END
         WHERE path=?;
     ]])
     step_done(stmt,
@@ -153,6 +216,7 @@ function LibraryRepo:touchUnchanged(path, attrs, scan_token, scanned_at, read_st
         scan_token,
         read_state.last_read_at,
         read_state.percent_finished,
+        read_state.status,
         read_state.status,
         path)
 end
@@ -187,7 +251,7 @@ end
 function LibraryRepo:getFingerprint(path)
     local db = self.storage:open()
     local stmt = db:prepare([[
-        SELECT filesize, filemtime, metadata_version
+        SELECT filesize, filemtime, metadata_version,(SELECT signature FROM book_metadata m WHERE m.book_id=books.id)
         FROM books WHERE path = ? AND active = 1;
     ]])
     local row = stmt:reset():bind(path):step()
@@ -195,7 +259,7 @@ function LibraryRepo:getFingerprint(path)
     return {
         filesize = tonumber(row[1]),
         filemtime = tonumber(row[2]),
-        metadata_version = tonumber(row[3]) or 0,
+        metadata_version = tonumber(row[3]) or 0,signature=row[4],
     }
 end
 
@@ -204,7 +268,7 @@ function LibraryRepo:getFingerprintMap(root_path)
     local prefix = root_path
     if prefix:sub(-1) ~= "/" then prefix = prefix .. "/" end
     local stmt = db:prepare([[
-        SELECT path, filesize, filemtime, metadata_version
+        SELECT path, filesize, filemtime, metadata_version,(SELECT signature FROM book_metadata m WHERE m.book_id=books.id)
         FROM books
         WHERE active=1 AND substr(path, 1, ?) = ?;
     ]])
@@ -216,13 +280,14 @@ function LibraryRepo:getFingerprintMap(root_path)
         map[row[1]] = {
             filesize = tonumber(row[2]),
             filemtime = tonumber(row[3]),
-            metadata_version = tonumber(row[4]) or 0,
+            metadata_version = tonumber(row[4]) or 0,signature=row[5],
         }
     end
     return map
 end
 
 function LibraryRepo:adoptExistingRealMetadata(version)
+    if version>=3 then return end -- v3 requires actual rich extraction
     local db = self.storage:open()
     local stmt = db:prepare([[
         UPDATE books
@@ -243,6 +308,12 @@ function LibraryRepo:adoptExistingRealMetadata(version)
     step_done(stmt, version, version)
 end
 
+function LibraryRepo:pendingMetadataCount(version)
+    local stmt=self.storage:open():prepare("SELECT count(*) FROM books WHERE active=1 AND metadata_version<?;")
+    local row=stmt:reset():bind(version):step()
+    return row and tonumber(row[1]) or 0
+end
+
 function LibraryRepo:countBooks()
     local db = self.storage:open()
     return tonumber(db:rowexec("SELECT count(*) FROM books WHERE active = 1;")) or 0
@@ -259,14 +330,14 @@ function LibraryRepo:listBooks(limit, offset)
         LIMIT ? OFFSET ?;
     ]])
     stmt:reset():bind(limit or 50, offset or 0)
-    return collect_rows(stmt, function(row)
+    return self:hydrateMetadata(collect_rows(stmt, function(row)
         return {
             id = tonumber(row[1]), path = row[2], title = row[3], series = row[4],
             series_index = tonumber(row[5]), language = row[6], format = row[7],
             filesize = tonumber(row[8]), last_read_at = tonumber(row[9]),
             percent_finished = tonumber(row[10]), reading_status = row[11],
         }
-    end)
+    end))
 end
 
 
@@ -284,36 +355,31 @@ end
 function LibraryRepo:countSeries()
     local db = self.storage:open()
     return tonumber(db:rowexec([[
-        SELECT count(DISTINCT series)
-        FROM books
-        WHERE active=1 AND series IS NOT NULL AND series<>'';
+        SELECT count(DISTINCT bs.path) FROM book_series bs JOIN books b ON b.id=bs.book_id WHERE b.active=1 AND bs.visible=1;
     ]])) or 0
 end
 
 function LibraryRepo:listAuthors()
     local db = self.storage:open()
     local stmt = db:prepare([[
-        SELECT a.id, a.name, count(DISTINCT b.id)
+        SELECT a.id, a.name, count(DISTINCT b.id),COALESCE(MIN(NULLIF(am.file_as,'')),a.name)
         FROM authors a
         JOIN book_authors ba ON ba.author_id=a.id
         JOIN books b ON b.id=ba.book_id
+        LEFT JOIN book_author_metadata am ON am.book_id=b.id AND am.name=a.name
         WHERE b.active=1
         GROUP BY a.id, a.name
-        ORDER BY a.sort_name, a.name;
+        ORDER BY 4,a.name;
     ]])
     return collect_rows(stmt, function(row)
-        return { id=tonumber(row[1]), name=row[2], count=tonumber(row[3]) or 0 }
+        return { id=tonumber(row[1]), name=row[2], count=tonumber(row[3]) or 0,sort_name=row[4] }
     end)
 end
 
 function LibraryRepo:listSeries()
     local db = self.storage:open()
     local stmt = db:prepare([[
-        SELECT series, count(*)
-        FROM books
-        WHERE active=1 AND series IS NOT NULL AND series<>''
-        GROUP BY series
-        ORDER BY lower(series), series;
+        SELECT bs.path,count(DISTINCT b.id) FROM book_series bs JOIN books b ON b.id=bs.book_id WHERE b.active=1 AND bs.visible=1 GROUP BY bs.path ORDER BY lower(bs.path),bs.path;
     ]])
     return collect_rows(stmt, function(row)
         return { name=row[1], count=tonumber(row[2]) or 0 }
@@ -368,7 +434,7 @@ function LibraryRepo:listBooksByAuthor(author_id)
                  lower(b.series), b.series_index, b.sort_title, b.title;
     ]])
     stmt:reset():bind(author_id)
-    return collect_rows(stmt, function(row)
+    return self:hydrateMetadata(collect_rows(stmt, function(row)
         return {
             id=tonumber(row[1]), path=row[2], title=row[3], series=row[4],
             series_index=tonumber(row[5]), language=row[6], format=row[7],
@@ -377,7 +443,7 @@ function LibraryRepo:listBooksByAuthor(author_id)
             filemtime=tonumber(row[12]), added_at=tonumber(row[13]),
             authors=row[14] or "", genres=row[15] or "", scanned_at=tonumber(row[16]),
         }
-    end)
+    end))
 end
 
 function LibraryRepo:listBooksBySeries(series)
@@ -387,15 +453,14 @@ function LibraryRepo:listBooksBySeries(series)
     -- callback on Kindle, so avoid nested aggregate subqueries here.
     local stmt = db:prepare([[
         SELECT
-            id, path, title, series, series_index, language,
+            id, path, title, ? AS selected_series, COALESCE((SELECT number FROM book_series bs WHERE bs.book_id=books.id AND bs.path=? AND visible=1 ORDER BY ordinal LIMIT 1),CASE WHEN series=? THEN series_index END) AS selected_number, language,
             format, filesize, last_read_at, percent_finished,
             reading_status, filemtime, added_at, scanned_at
         FROM books
-        WHERE active=1 AND series=?
-        ORDER BY CASE WHEN series_index IS NULL THEN 1 ELSE 0 END,
-                 series_index, sort_title, title;
+        WHERE active=1 AND (EXISTS (SELECT 1 FROM book_series bs WHERE bs.book_id=books.id AND bs.path=? AND visible=1) OR series=?)
+        ORDER BY CASE WHEN selected_number IS NULL THEN 1 ELSE 0 END,selected_number,sort_title,title;
     ]])
-    stmt:reset():bind(series)
+    stmt:reset():bind(series,series,series,series,series)
 
     local books = collect_rows(stmt, function(row)
         return {
@@ -443,7 +508,7 @@ function LibraryRepo:listBooksBySeries(series)
         book.genres = table.concat(genres, "\n")
     end
 
-    return books
+    return self:hydrateMetadata(books)
 end
 
 function LibraryRepo:listBooksByFolder(folder)
@@ -478,7 +543,7 @@ function LibraryRepo:listBooksByFolder(folder)
         ORDER BY b.sort_title, b.title;
     ]])
     stmt:reset():bind(folder)
-    return collect_rows(stmt, function(row)
+    return self:hydrateMetadata(collect_rows(stmt, function(row)
         return {
             id=tonumber(row[1]), path=row[2], title=row[3], series=row[4],
             series_index=tonumber(row[5]), language=row[6], format=row[7],
@@ -487,7 +552,7 @@ function LibraryRepo:listBooksByFolder(folder)
             filemtime=tonumber(row[12]), added_at=tonumber(row[13]),
             authors=row[14] or "", genres=row[15] or "", scanned_at=tonumber(row[16]),
         }
-    end)
+    end))
 end
 
 function LibraryRepo:listRecent(limit)
@@ -523,7 +588,7 @@ function LibraryRepo:listRecent(limit)
         LIMIT ?;
     ]])
     stmt:reset():bind(limit or 100)
-    return collect_rows(stmt, function(row)
+    return self:hydrateMetadata(collect_rows(stmt, function(row)
         return {
             id=tonumber(row[1]), path=row[2], title=row[3], series=row[4],
             series_index=tonumber(row[5]), language=row[6], format=row[7],
@@ -532,7 +597,7 @@ function LibraryRepo:listRecent(limit)
             filemtime=tonumber(row[12]), added_at=tonumber(row[13]),
             authors=row[14] or "", genres=row[15] or "", scanned_at=tonumber(row[16]),
         }
-    end)
+    end))
 end
 
 function LibraryRepo:getMetadataVersion()
@@ -585,14 +650,15 @@ function LibraryRepo:getBookDetails(book_id)
     stmt:reset():bind(book_id)
     local row = stmt:step()
     if not row then return nil end
-    return {
+    local book={
         id=tonumber(row[1]), path=row[2], directory=row[3], title=row[4],
         series=row[5], series_index=tonumber(row[6]), language=row[7],
         description=row[8], format=row[9], filesize=tonumber(row[10]),
         last_read_at=tonumber(row[11]), percent_finished=tonumber(row[12]),
         reading_status=row[13], filemtime=tonumber(row[14]),
-        added_at=tonumber(row[15]), authors=row[16] or "", genres=row[17] or "",
+        added_at=tonumber(row[15]), authors=row[16] or "", genres=row[17] or "", scanned_at=tonumber(row[18]),
     }
+    return self:hydrateMetadata({book},true)[1]
 end
 
 
@@ -629,7 +695,7 @@ function LibraryRepo:listCatalogBooks(limit, offset)
         LIMIT ? OFFSET ?;
     ]])
     stmt:reset():bind(limit or -1, offset or 0)
-    return collect_rows(stmt, function(row)
+    return self:hydrateMetadata(collect_rows(stmt, function(row)
         return {
             id=tonumber(row[1]), path=row[2], title=row[3], series=row[4],
             series_index=tonumber(row[5]), language=row[6], format=row[7],
@@ -638,7 +704,7 @@ function LibraryRepo:listCatalogBooks(limit, offset)
             filemtime=tonumber(row[12]), added_at=tonumber(row[13]),
             authors=row[14] or "", genres=row[15] or "", scanned_at=tonumber(row[16]),
         }
-    end)
+    end))
 end
 
 
@@ -739,7 +805,7 @@ function LibraryRepo:listFavoriteBooks(slug)
         FROM books b WHERE ]]..where..[[
         ORDER BY b.sort_title,b.title,b.id;]]))
     if name then stmt:reset():bind(name) end
-    return collect_rows(stmt,function(row)
+    return self:hydrateMetadata(collect_rows(stmt,function(row)
         return {
             id=tonumber(row[1]),path=row[2],title=row[3],series=row[4],
             series_index=tonumber(row[5]),language=row[6],format=row[7],
@@ -748,7 +814,7 @@ function LibraryRepo:listFavoriteBooks(slug)
             filemtime=tonumber(row[12]),added_at=tonumber(row[13]),
             authors=row[14] or "",genres=row[15] or "",scanned_at=tonumber(row[16]),
         }
-    end)
+    end))
 end
 
 function LibraryRepo:deleteBookByPath(path)

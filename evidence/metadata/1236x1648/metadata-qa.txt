@@ -1,0 +1,14 @@
+PASS M01 actual v4 database migrated, legacy series backfilled and id/progress/favorite retained
+PASS M02 all structured FB2 fields persisted after real metadata-version rescan
+PASS M03 real EPUB 2/Calibre, EPUB 3 multiple series and FB2 ZIP
+OBSERVATION multi.zip native document provider opened no distinct member identity
+PASS M04 ambiguous archive falls back to native; no misassigned rich metadata
+PASS M05 unchanged scan does not re-extract
+PASS M06 series queries, count, sort, nested and author-specific UI, goto all series
+PASS M07 nickname/ISBN search and year filter use structured data
+PASS M08 actual properties screen with rich fields
+PASS M09 nickname setting invalidates fingerprints and reindexes
+PASS M10 real KOReader corrections honored, raw series retained, reset restored original
+PASS M11 aliases option and incremental invalidation
+PASS M12 same original file opens in native reader without altered identity
+PASS TOTAL 12

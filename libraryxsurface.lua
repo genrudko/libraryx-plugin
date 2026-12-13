@@ -300,7 +300,7 @@ function Surface:bookRow(item,r)
     local genres=meta.genres or ""
     local context=meta.card_context or ""
     if present(genres) then context=(present(context) and context..", " or "")..genres end
-    local series=b.series
+    local series=meta.series or b.series
     if present(series) and not context:find(series,1,true) then context=(present(context) and context..", " or "")..series end
     local progress=tonumber(b.percent_finished)
     local progress_label=progress and string.format("%d%%",math.floor(math.max(0,math.min(1,progress))*100+.5)) or ""

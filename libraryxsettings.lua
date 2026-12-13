@@ -12,6 +12,7 @@ local specs = {
     library_page_limit = { key=PREFIX.."library_page_limit", default=250 },
     folder_bookmarks = {key=PREFIX.."folder_bookmarks",default={}},
     category_names = {key=PREFIX.."category_names",default={}},
+    author_nickname = {key=PREFIX.."author_nickname",default=false},
     scan_aliases = {key=PREFIX.."scan_aliases",default=false},
     aliases_path = {key=PREFIX.."aliases_path",default=""},
     scan_simple = {key=PREFIX.."scan_simple",default=false},

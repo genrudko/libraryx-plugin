@@ -14,6 +14,7 @@ function ScanPlan.newStats()
         unsupported = 0,
         missing = 0,
         errors = 0,
+        metadata_fallback = 0,
         cancelled = false,
     }
 end

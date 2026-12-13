@@ -20,6 +20,7 @@ local VerticalSpan=require("ui/widget/verticalspan")
 local HorizontalSpan=require("ui/widget/horizontalspan")
 local util=require("util")
 local Settings=require("libraryxsettings")
+local Metadata=require("libraryxmetadata")
 local L=require("libraryxi18n").t
 local KOReaderMenu=require("libraryxkoreadermenu")
 local BookDetails=Surface:extend{kind="details",covers_fullscreen=true,stop_events_propagation=true}
@@ -73,18 +74,33 @@ function BookDetails:init()
     if present(description) then
         add(body,util.htmlToPlainTextIfHtml(description),body_width,17,"left",Settings.detailsBodyScale(),20)
     end
-    if Settings.detailsShowMetadata() and present(book.series) then
-        local v='"'..book.series..(book.series_index and " • "..tostring(book.series_index) or "")..'"'
-        add(body,v,body_width,17,"left",Settings.detailsBodyScale(),22)
+    if Settings.detailsShowMetadata() then
+        local list=Metadata.series(book)
+        local labels={}
+        for _,v in ipairs(list) do labels[#labels+1]=v.path..(v.number_text and " • "..v.number_text or v.number and " • "..v.number or "") end
+        if #labels>0 then add(body,table.concat(labels,"\n"),body_width,17,"left",Settings.detailsBodyScale(),22) end
+        if book.original_series then
+            local raw={}
+            for _,v in ipairs(book.original_series) do raw[#raw+1]=v.path end
+            add(body,L("metadata_original_series")..": "..table.concat(raw,"; "),body_width,15,"left",Settings.detailsBodyScale(),12)
+        end
+        for _,a in ipairs(book.author_metadata or {}) do
+            if present(a.nickname) then add(body,L("metadata_nickname")..": "..a.name.." — "..a.nickname,body_width,15,"left",Settings.detailsBodyScale(),8) end
+            if present(a.file_as) and a.file_as~=a.name then add(body,L("metadata_sort_name")..": "..a.file_as,body_width,15,"left",Settings.detailsBodyScale(),8) end
+        end
     end
     if Settings.detailsShowGenres() and present(book.genres) then
         add(body,book.genres:gsub("\n",", "),body_width,17,"left",Settings.detailsBodyScale(),22)
     end
     if Settings.detailsShowMetadata() then
         local props={}
+        for _,k in ipairs{"date","publication_year","publisher","isbn","identifier","version"} do
+            if present(book[k]) then props[#props+1]=L("metadata_"..k)..": "..book[k] end
+        end
         if present(book.language) then props[#props+1]='"'..book.language:upper()..'"' end
         if book.filesize and book.filesize>0 then props[#props+1]=util.getFriendlySize(book.filesize) end
         if #props>0 then add(body,table.concat(props,"\n"),body_width,17,"left",Settings.detailsBodyScale(),22) end
+        if book.metadata_error then add(body,L("metadata_fallback")..": "..book.metadata_error,body_width,14,"left",Settings.detailsBodyScale(),12) end
     end
     if Settings.detailsShowPath() then
         add(body,book.path,body_width,16,"left",Settings.detailsBodyScale(),32)

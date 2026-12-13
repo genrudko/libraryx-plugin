@@ -79,7 +79,7 @@ function Scanner:scanRoot(root_path, opts)
 
     local excluded={}
     for ext in tostring(opts.exclude_extensions or ""):lower():gmatch("[^%s,;]+") do excluded[ext:gsub("^%.","")]=true end
-    local core={zip=true,rar=true,fbz=true,fb2=true,fb3=true,epub=true,prc=true,pdb=true,mobi=true,azw=true,azw3=true}
+    local core={zip=true,rar=true,fbz=true,fb2=true,fb3=true,epub=true,epub3=true,prc=true,pdb=true,mobi=true,azw=true,azw3=true}
     local walk_ok, walk_err = walk(root_path, function(path, file_attrs)
         stats.visited = stats.visited + 1
         local ext=path:lower():match("%.([^./]+)$")
@@ -96,15 +96,20 @@ function Scanner:scanRoot(root_path, opts)
         end
         local metadata_current = fingerprint
             and (tonumber(fingerprint.metadata_version) or 0) >= required_metadata_version
+            and (not self.indexer.metadataSignature or fingerprint.signature==self.indexer:metadataSignature(path))
         if metadata_current and ScanPlan.sameFingerprint(fingerprint, file_attrs) then
             self.repo:touchUnchanged(
                 path, file_attrs, token, started_at, self.indexer:readState(path))
             stats.unchanged = stats.unchanged + 1
         else
-            local ok, result = pcall(self.indexer.indexFile, self.indexer,
+            local ok, result, detail = pcall(self.indexer.indexFile, self.indexer,
                 path, token, started_at)
             if ok and result then
                 stats.indexed = stats.indexed + 1
+                if type(detail)=="table" and detail.extraction_error then
+                    stats.metadata_fallback=stats.metadata_fallback+1
+                    if opts.on_metadata_fallback then opts.on_metadata_fallback(path,detail.extraction_error) end
+                end
             else
                 stats.errors = stats.errors + 1
                 if opts.on_error then

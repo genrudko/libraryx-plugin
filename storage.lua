@@ -5,7 +5,7 @@ local SQ3 = require("lua-ljsqlite3/init")
 local Storage = {}
 Storage.__index = Storage
 
-local SCHEMA_VERSION = 4
+local SCHEMA_VERSION = 5
 
 local SCHEMA = [[
 CREATE TABLE IF NOT EXISTS meta (
@@ -52,6 +52,25 @@ CREATE TABLE IF NOT EXISTS book_authors (
     FOREIGN KEY(author_id) REFERENCES authors(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS book_metadata (
+    book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    source TEXT, extraction_error TEXT, date TEXT, publication_year TEXT,
+    publisher TEXT, isbn TEXT, identifier TEXT, version TEXT, signature TEXT,
+    author_search TEXT
+);
+CREATE TABLE IF NOT EXISTS book_series (
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL,
+    parent TEXT, number REAL, number_text TEXT, visible INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY(book_id, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_book_series_path ON book_series(path,visible,book_id);
+CREATE TABLE IF NOT EXISTS book_author_metadata (
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL, name TEXT, first TEXT, middle TEXT, last TEXT,
+    nickname TEXT, file_as TEXT,
+    PRIMARY KEY(book_id,ordinal)
+);
 CREATE TABLE IF NOT EXISTS genres (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
@@ -162,7 +181,16 @@ function Storage:open()
     self.db:exec(SCHEMA)
     ensureBooksMetadataVersion(self.db)
     ensureBooksAddedAt(self.db)
-    self.db:exec(string.format("PRAGMA user_version=%d;", SCHEMA_VERSION))
+    local version=tonumber(self.db:rowexec("PRAGMA user_version;")) or 0
+    if version<5 then
+        self.db:exec("BEGIN IMMEDIATE;")
+        local ok,err=pcall(function()
+            self.db:exec([[INSERT OR IGNORE INTO book_series(book_id,ordinal,name,path,number)
+                SELECT id,1,series,series,series_index FROM books WHERE series IS NOT NULL AND series<>'';]])
+            self.db:exec("PRAGMA user_version=5;")
+        end)
+        if ok then self.db:exec("COMMIT;") else self.db:exec("ROLLBACK;");error(err) end
+    end
     return self.db
 end
 

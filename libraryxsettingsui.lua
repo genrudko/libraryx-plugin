@@ -244,6 +244,7 @@ local function indexItems()
     return {
         toggleItem("scan_on_open", "scan_on_open"),
         toggleItem("scan_simple","scan_simple"),
+        toggleItem("author_nickname","author_nickname"),
         toggleItem("scan_aliases","scan_aliases"),
         {text_func=function() return L("aliases_path")..": "..Settings.get("aliases_path") end,
             callback=function(menu) editText(L("aliases_path"),function() return Settings.get("aliases_path") end,

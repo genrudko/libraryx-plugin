@@ -36,7 +36,7 @@ assert(ui:find("SORT_FILEDATE", 1, true))
 assert(ui:find("showAlphabet", 1, true))
 
 local repo = slurp("libraryrepo.lua")
-assert(repo:find("CASE WHEN series_index IS NULL THEN 1 ELSE 0 END", 1, true))
+assert(repo:find("CASE WHEN selected_number IS NULL THEN 1 ELSE 0 END", 1, true))
 assert(repo:find("authors=row[14]", 1, true))
 assert(repo:find("b.reading_status, b.filemtime", 1, true))
 

@@ -6,7 +6,7 @@ local function slurp(path)
 end
 
 local storage = slurp("storage.lua")
-assert(storage:find("SCHEMA_VERSION = 4", 1, true))
+assert(storage:find("SCHEMA_VERSION = 5", 1, true))
 assert(storage:find("added_at INTEGER", 1, true))
 assert(storage:find("ALTER TABLE books ADD COLUMN added_at INTEGER", 1, true))
 assert(storage:find("added_at=scanned_at", 1, true))

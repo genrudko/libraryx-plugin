@@ -6,6 +6,7 @@ local Choice = require("libraryxchoices")
 local Popup = require("libraryxpopup")
 local Filters = require("libraryxfilters")
 local Catalog = require("libraryxcatalog")
+local Metadata=require("libraryxmetadata")
 local Nav = require("libraryxnav")
 local ConfirmBox = require("ui/widget/confirmbox")
 local lfs = require("libs/libkoreader-lfs")
@@ -294,7 +295,7 @@ end
 
 function LibraryUI:sortKey(book, mode)
     if mode == SORT_AUTHOR then
-        return first_value(book.authors)
+        return book.author_sort or first_value(book.authors)
     elseif mode == SORT_SERIES then
         return book.series or "\u{FFFF}"
     elseif mode == SORT_RECENT then
@@ -343,8 +344,8 @@ function LibraryUI:sortBooks(books, mode, reverse)
             if ai and not bi then return true end
             if bi and not ai then return false end
         elseif mode == SORT_AUTHOR then
-            local aa = first_value(a.authors)
-            local ba = first_value(b.authors)
+            local aa = a.author_sort or first_value(a.authors)
+            local ba = b.author_sort or first_value(b.authors)
             if aa ~= ba then return collate(aa, ba) end
         else
             local at = a.title or ""
@@ -374,7 +375,9 @@ function LibraryUI:bookSearchText(book)
     return table.concat({
         book.title or "",
         book.authors or "",
-        book.series or "",
+        Metadata.seriesText(book),
+        book.author_search or "",
+        book.date or "",book.publication_year or "",book.publisher or "",book.isbn or "",book.identifier or "",
         book.genres or "",
         book.language or "",
         book.path or "",
@@ -417,7 +420,7 @@ function LibraryUI:toBookListItems(books, opts)
             authors = authors,
             card_context = table.concat(context, ", "),
             genres = genres,
-            series = nil,
+            series = opts.series_context and b.series or Metadata.seriesText(b),
             series_index = nil,
             language = b.language,
         }
@@ -508,8 +511,11 @@ function LibraryUI:showGoTo(book)
         end
     end
 
-    if book.series and book.series ~= "" then
-        local series = book.series
+    local seen_series={}
+    for _,v in ipairs(Metadata.series(book)) do
+        local series=v.path
+        if not seen_series[series] then
+        seen_series[series]=true
         rows[#rows + 1] = {
             name = series,
             mandatory = L("go_to_series"),
@@ -517,6 +523,7 @@ function LibraryUI:showGoTo(book)
                 self:showGotoSeries(series)
             end,
         }
+        end
     end
 
     rows[#rows + 1] = {
@@ -621,7 +628,7 @@ end
 
 function LibraryUI:alphabetKey(book, mode)
     if mode == SORT_AUTHOR then
-        return first_value(book.authors)
+        return book.author_sort or first_value(book.authors)
     elseif mode == SORT_SERIES then
         return book.series or ""
     elseif mode == SORT_TITLE then
@@ -867,7 +874,26 @@ end
 function LibraryUI:showSeriesBooks(title, books, sort_mode, reverse,route)
     Debug.log("show series books SAFE CARD",title or "","count="..tostring(#books))
     if reverse==nil then reverse=self:getSeriesSortReverse() end
+    local rows,seen={},{}
+    local selected=route and (route.series or route.name)
+    if selected then
+        for _,b in ipairs(books) do
+            for _,v in ipairs(Metadata.series(b)) do
+                if v.parent==selected and not seen[v.path] then
+                    seen[v.path]=true
+                    local name,path=v.name,v.path
+                    rows[#rows+1]={text=name,libraryx_outline="folder",callback=function()
+                        if route.kind=="author_series" then self:showAuthorSeries({id=route.id,name=route.name},path)
+                        elseif route.kind=="goto_series" then self:showGotoSeries(path)
+                        else self:openSeries(path,L("series").." / "..path) end
+                    end}
+                end
+            end
+        end
+        table.sort(rows,function(a,b)return collate(a.text,b.text)end)
+    end
     return self:showBooks(title,books,{
+        folder_rows=#rows>0 and rows or nil,
         sort_mode=sort_mode or self:getSeriesSortMode(),reverse=reverse,
         route=route,series_context = true,modes={SORT_SERIES_INDEX,SORT_TITLE,SORT_AUTHOR,SORT_ADDED,SORT_FILEDATE},
         onSortChanged=function(m,r) self:setSeriesSortMode(m);self:setSeriesSortReverse(r) end,
@@ -900,8 +926,8 @@ end
 
 function LibraryUI:sortCatalogRows(rows, reverse)
     table.sort(rows, function(a, b)
-        local an = a.name or a.text or ""
-        local bn = b.name or b.text or ""
+        local an = a.sort_name or a.name or a.text or ""
+        local bn = b.sort_name or b.name or b.text or ""
         if an ~= bn then return collate(an, bn) end
         return (tonumber(a.count) or 0) < (tonumber(b.count) or 0)
     end)
@@ -918,7 +944,7 @@ end
 function LibraryUI:showCatalogAlphabet(menu, rows)
     local choices,seen={},{}
     for i,item in ipairs(menu.item_table or {}) do
-        local letter=catalogFirstLetter(item.text)
+        local letter=catalogFirstLetter(item.libraryx_sort_text or item.text)
         if not seen[letter] then
             seen[letter]=true
             local position=i
@@ -967,7 +993,8 @@ function LibraryUI:showCatalogList(opts)
         local r = row
         items[#items + 1] = {
             text = r.name or r.text or "",
-            libraryx_search_text = r.search_text or r.name or r.text or "",
+            libraryx_search_text = r.search_text or ((r.name or r.text or "").." "..(r.sort_name or "")),
+            libraryx_sort_text=r.sort_name,
             mandatory = r.count ~= nil and tostring(r.count) or r.mandatory,
             mandatory_func = r.mandatory_func,
             libraryx_icon = r.icon,
@@ -1025,7 +1052,7 @@ function LibraryUI:letterRows(rows,kind,letter,open)
     local threshold=Settings.get("first_letter_threshold")
     if letter then
         local result={}
-        for _,row in ipairs(rows) do if catalogFirstLetter(row.name)==letter then result[#result+1]=row end end
+        for _,row in ipairs(rows) do if catalogFirstLetter(row.sort_name or row.name)==letter then result[#result+1]=row end end
         return result,false
     end
     if threshold~=-1 and #rows<threshold then return rows,false end
@@ -1095,7 +1122,7 @@ function LibraryUI:showAuthors(letter)
     local counts=Filters.summary(self:catalogBooks(nil,true)).authors
     for _,author in ipairs(self.repo:listAuthors()) do
         local a=author
-        if counts[a.name] then rows[#rows+1]={name=a.name,count=counts[a.name],callback=function() self:showAuthor(a) end} end
+        if counts[a.name] then rows[#rows+1]={name=a.name,sort_name=a.sort_name,count=counts[a.name],callback=function() self:showAuthor(a) end} end
     end
     local unknown=0
     for _,b in ipairs(self:catalogBooks(nil,true)) do if not b.authors or b.authors=="" then unknown=unknown+1 end end
@@ -1594,6 +1621,10 @@ function LibraryUI:rootItems()
         {icon=Icons.FILTER,outline="filter",name=L("data_filters"),subtitle=L("filters_hint"),
             callback=function() self:showDataFilters() end},
         {icon=Icons.REFRESH,outline="scan",name=L("scan_library"),subtitle=L("scan_hint"),
+            mandatory_func=function()
+                local n=self.repo:pendingMetadataCount(require("indexer").METADATA_VERSION)
+                return n>0 and (L("metadata_pending")..": "..n) or ""
+            end,
             callback=function() self.plugin:scanLibrary(false) end},
     }
 
