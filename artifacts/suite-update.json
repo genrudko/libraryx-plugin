@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "version": "1.0.0-beta.16",
-  "file": "ReaderX-Suite-beta.16.zip",
-  "size": 728405,
-  "sha256": "bb83c4e14ae31680226cbcd9fa5baee6cddb3089b2d4caf3a0a46630fb25063d",
-  "notes": "Android/Onyx: Wi-Fi Bridge, системная подсветка, независимые жесты футера, разрывы страниц. Исправлен порядок завершения обновления и восстановления Android."
+  "version": "1.0.0-beta.17",
+  "file": "ReaderX-Suite-beta.17.zip",
+  "size": 863520,
+  "sha256": "fe415c0e505a357ed73c55bce8aab5b0b32ad4efa474235449b00674dd0ba715",
+  "notes": "Исправлено отсутствие CA bundle на Android: сертификаты включены в ReaderX, HTTPS проверяется независимо от сборки KOReader. Все исправления beta.16 включены."
 }

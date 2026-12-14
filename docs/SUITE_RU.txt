@@ -1,5 +1,5 @@
-ReaderX Suite beta.16
-ReaderX 1.0.0-beta.16 + LibraryX 2.0.0 + Deluxe-Sync 0.2.0.7 (ru)
+ReaderX Suite beta.17
+ReaderX 1.0.0-beta.17 + LibraryX 2.0.0 + Deluxe-Sync 0.2.0.7 (ru)
 Закройте KOReader. Распакуйте три каталога в koreader/plugins/.
 Замените только эти три каталога; не удаляйте настройки, книги и .sdr.
 Настройки ReaderX: Инструменты → Настройки ReaderX.
@@ -22,3 +22,6 @@ Android: для полностью автоматического управле
 ReaderX-WiFi-Bridge-1.0.apk и разрешите управление для установленного
 KOReader. Помощник необязателен, не требует root и не имеет доступа к сети.
 Без него при ограничениях Android открывается системная панель Wi-Fi.
+Если старый обновлятор не находит CA certificates, скачайте ZIP браузером
+и распакуйте в koreader/plugins при закрытом KOReader. Beta.17 уже содержит
+собственное хранилище CA и не зависит от data/ca-bundle.crt.

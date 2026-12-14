@@ -21,6 +21,8 @@ with ZipFile(archive) as z:
     for module in ('readerx','libraryx','deluxe-sync'):
         assert f'{module}.koplugin/main.lua' in z.namelist()
     assert 'deluxe-sync.koplugin/i18n/ru.json' in z.namelist()
+    assert 'readerx.koplugin/certs/ca-bundle.crt' in z.namelist()
+    assert z.read('readerx.koplugin/certs/ca-bundle.crt') == (root/'readerx.koplugin/certs/ca-bundle.crt').read_bytes()
 data=archive.read_bytes()
 assert 0<len(data)<=32*1024*1024 and len(args.notes.encode())<=4000
 manifest=dict(schema=1,version=version,file=archive.name,size=len(data),

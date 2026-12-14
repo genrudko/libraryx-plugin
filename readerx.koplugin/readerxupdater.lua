@@ -6,7 +6,22 @@ local sha=require("ffi/sha2")
 local json=require("json")
 local Archive=require("ffi/archiver")
 local lib=ffi.loadlib("archive","13")
-local M={VERSION="1.0.0-beta.16"}
+local M={VERSION="1.0.0-beta.17"}
+-- PluginLoader may use an absolute external-storage path on Android.
+-- Resolve relative source paths once, while loading, not at request time.
+local source=debug.getinfo(1,"S").source
+assert(source:sub(1,1)=="@","ReaderX updater must be loaded from a file")
+local sourcepath=source:sub(2)
+if sourcepath:sub(1,1)~="/" then sourcepath=lfs.currentdir().."/"..sourcepath end
+local module_dir=assert(sourcepath:match("^(.*)/[^/]+$"))
+local CA_FILE=module_dir.."/certs/ca-bundle.crt"
+function M.caFile()
+ local f=io.open(CA_FILE,"rb")
+ if not f then error("ReaderX CA bundle missing: "..CA_FILE.."; reinstall the complete Suite",0) end
+ local header=f:read(4096);f:close()
+ assert(header and header:find("-----BEGIN CERTIFICATE-----",1,true),"ReaderX CA bundle invalid")
+ return CA_FILE
+end
 local BASE="https://raw.githubusercontent.com/genrudko/libraryx-plugin/readerx-suite-updates/artifacts/"
 local HOST="raw.githubusercontent.com"
 local names={"readerx.koplugin","libraryx.koplugin","deluxe-sync.koplugin"}
@@ -95,14 +110,15 @@ function M.request(url,sink)
  local https=require("ssl.https");local http=require("socket.http")
  local old=https.TIMEOUT;https.TIMEOUT=20
  local ok,a,b=pcall(function()
-  local tcp=https.tcp{verify="peer",cafile=lfs.currentdir().."/data/ca-bundle.crt",protocol="any",
+  local tcp=https.tcp{verify="peer",cafile=M.caFile(),protocol="any",
       options={"all","no_sslv2","no_sslv3","no_tlsv1","no_tlsv1_1"}}
   return http.request{url=url,redirect=false,headers={["User-Agent"]="ReaderX-Suite",["Accept-Encoding"]="identity"},
    create=function()
     local c=tcp();local connect=c.connect
     c.connect=function(self,host,port)
      assert(host==HOST,"unexpected HTTPS host")
-     local connected=connect(self,host,port)
+     local connected,err=connect(self,host,port)
+     if not connected then self:close();return nil,err end
      local cert=assert(self:getpeercertificate(),"missing peer certificate")
      local san=cert:extensions()["2.5.29.17"];local valid=false
      for _,name in ipairs(san and san.dNSName or {}) do if matches(host,name) then valid=true;break end end

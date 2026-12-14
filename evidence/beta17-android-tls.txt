@@ -1,0 +1,6 @@
+PASS reproduced original beta.14 error: /storage/emulated/0/rx-beta17-no-ca/old-updater.lua:116: HTTPS request failed: error loading CA locations (No such file or directory)
+PASS independent bundled CA selected: /storage/emulated/0/koreader/plugins//readerx.koplugin/certs/ca-bundle.crt
+PASS real GitHub HTTPS verified with no stock CA file: 1.0.0-beta.16
+PASS missing CA fails closed; TLS verification not bypassed
+PASS live HTTPS download and SHA-256 verification
+PASS TOTAL 5
