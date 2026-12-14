@@ -29,6 +29,8 @@ local function safe(obj,key,...)
 end
 function R:init()
     self.texts={};self.status_images={};self.patches={}
+    self.footer_actions=require("readerxfooteractions").load(setting)
+    if Device:isAndroid() then self.android_bridge=require("readerxandroid") end
     self.show_wifi=setting("show_wifi",true)
     self.show_sync=setting("show_sync",true)
     local interval=tonumber(setting("sync_interval",0)) or 0
@@ -36,8 +38,10 @@ function R:init()
     self.fb2_compat=setting("fb2_compat",false)==true
     self.energy_sync_mode=setting("energy_sync_mode","normal")=="quiet" and "quiet" or "normal"
     self.sync_wifi_mode=setting("sync_wifi_mode","online")
+    if self.android_bridge then self.sync_wifi_mode="online" end
     if self.sync_wifi_mode~="temporary" and self.sync_wifi_mode~="leave_on" then self.sync_wifi_mode="online" end
     self.sync_control=SyncControl.new{reader=self,device=Device,network=Network,ui=UI,
+        android=self.android_bridge,
         networkConnecting=function() UI:broadcastEvent(Event:new("NetworkConnecting")) end,
         captureWifiPreference=function()
             return {memory=Network.wifi_was_on,saved=G_reader_settings:readSetting("wifi_was_on")}
@@ -50,6 +54,18 @@ function R:init()
         end,
         notify=function(ok,success,total,reason,direction)
             local msg
+            if reason=="manual_off" then
+                local Confirm=require("ui/widget/confirmbox")
+                -- Native pull results are shown on the next tick: do not
+                -- replace the result/selection screen with Android Settings.
+                UI:nextTick(function()
+                    if self.closed then return end
+                    UI:show(Confirm:new{text=l("Обмен завершён. Открыть панель для выключения Wi-Fi?","Exchange complete. Open the panel to turn Wi-Fi off?"),
+                        ok_text=l("Выключить Wi-Fi","Turn Wi-Fi off"),cancel_text=l("Оставить включённым","Leave on"),
+                        ok_callback=function() self.android_bridge.openWifi() end})
+                end)
+                return
+            end
             if direction=="pull" then msg=l("Не удалось получить позицию.","Could not receive progress.")
             elseif ok then msg=l("Позиция отправлена. Wi-Fi выключается.","Position sent. Turning Wi-Fi off.")
             elseif reason=="network" then msg=l("Не удалось подключиться к сети. Позиция не отправлена.","Connection failed. Position not sent.")
@@ -192,10 +208,11 @@ function R:detachSync()
     if self.sync_identity then self.sync_identity:close();self.sync_identity=nil end
 end
 function R:canEnergySync()
-    return self.sync_control and self.sync_control:canEnergy() and (self.energy_sync_mode~="quiet" or self.sync_control:canQuietWifi())
+    return self.sync_control and self.sync_control:canEnergy() and (self.android_bridge~=nil or self.energy_sync_mode~="quiet" or self.sync_control:canQuietWifi())
 end
 function R:energySync(direction)
     if not self:canEnergySync() then return false end
+    if self.android_bridge then return self.sync_control:androidEnergy(direction) end
     return self.sync_control:energyPush(self.energy_sync_mode=="quiet" and "manual_quiet" or nil,direction)
 end
 function R:setSyncInterval(minutes)
@@ -339,24 +356,10 @@ function R:activate()
         return function(_,force,full) if force then me:refresh(full) end end
     end)
     self:patch(f,"TapFooter",function()
-        return function(_,ges)
-            local g=me:geometry();local p=ges and ges.pos
-            if not p or p.y<g.h-g.footer or p.y>=g.h-g.bottom_edge then return false end
-            if p.y<=g.h-g.footer+g.text_y then
-                local ratio=Layout.progress((p.x-g.margin)/(g.w-2*g.margin))
-                me.ui:handleEvent(Event:new("GotoPercent",ratio*100))
-            else
-                me.ui:handleEvent(Event:new("ShowSkimtoDialog"))
-            end
-            return true
-        end
+        return function(_,ges) return me:footerGesture("tap",ges) end
     end)
     self:patch(f,"onHoldFooter",function()
-        return function(_,ges)
-            local g=me:geometry();local p=ges and ges.pos
-            if not p or p.y<g.h-g.footer or p.y>=g.h-g.bottom_edge then return false end
-            me.ui:handleEvent(Event:new("ShowSkimtoDialog"));return true
-        end
+        return function(_,ges) return me:footerGesture("hold",ges) end
     end)
     v:registerViewModule("readerx_header",{paintTo=function(_,bb,x,y) me:paintHeader(bb,x,y) end})
     if Device:isTouchDevice() and not self.panel_zones_registered then
@@ -367,6 +370,12 @@ function R:activate()
             {id="readerx_footer_hold",ges="hold",screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=1},
                 overrides={"readerfooter_hold","readerhighlight_hold"},
                 handler=function(ges) if me.active then return f:onHoldFooter(ges) end return false end},
+            {id="readerx_footer_hold_pan",ges="hold_pan",screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=1},
+                overrides={"readerhighlight_hold_pan"},handler=function() return me.active and me.footer_hold_consumed==true end},
+            {id="readerx_footer_hold_release",ges="hold_release",screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=1},
+                overrides={"readerhighlight_hold_release"},handler=function()
+                    local used=me.footer_hold_consumed;me.footer_hold_consumed=false;return me.active and used==true
+                end},
         })
         self.panel_zones_registered=true
     end
@@ -376,7 +385,7 @@ function R:activate()
 end
 function R:deactivate(reflow)
     if not self.active then return end
-    self.active=false
+    self.active=false;self.footer_hold_consumed=false
     if self.clock_job then UI:unschedule(self.clock_job) end
     local v,d=self.view,self.ui and self.ui.document
     self:restorePatches()
@@ -476,12 +485,18 @@ function R:onTocReset() self.chapter_data=nil;self.chapter_marker_cache=nil end
 function R:onDocumentRerendered() self.chapter_data=nil;self.chapter_marker_cache=nil end
 function R:onSuspend()
     self.suspended=true
-    self.sync_control:stop("suspend")
+    local a=self.sync_control.android_session
+    if not (a and a.phase=="connect") then self.sync_control:stop("suspend")
+    else
+        self.sync_control:stopTimer()
+        if a.poll then UI:unschedule(a.poll);a.poll=nil end
+    end
     if self.clock_job then UI:unschedule(self.clock_job) end
 end
 function R:onResume()
     self.suspended=false
     self.sync_control:arm()
+    if self.android_bridge then self.sync_control:resumeAndroid() end
     if Device:hasWifiToggle() then pcall(Network.queryNetworkState,Network) end
     if self.active and not Device.screen_saver_mode then self:refresh(false);self:scheduleClock() end
 end
@@ -499,6 +514,51 @@ function R:onCloseDocument()
     self:deactivate(false)
 end
 function R:onCloseWidget() self.closed=true;if self.light_presets then self.light_presets:close();self.light_presets=nil end;if self.settings_controller then self.settings_controller:forceClose() end;if self.zones and self.zones.close then self.zones:close() end;self:detachSync();self:deactivate(false);self:freeText() end
+function R:showLightDialog()
+    if self.android_bridge then
+        local ok=self.android_bridge.showLight()
+        if ok then return true end
+    end
+    if Device:hasFrontlight() then self.ui:handleEvent(Event:new("ShowFlDialog"));return true end
+    return false
+end
+function R:toggleWifi()
+    if self.android_bridge then
+        local state=self.android_bridge.wifiEnabled()
+        if state==nil then state=self.android_bridge.wifiConnected() end
+        local desired=not state
+        if not self.android_bridge.setWifi(desired) then self.android_bridge.openWifi()
+        else
+            for _,delay in ipairs{1,3} do UI:scheduleIn(delay,function()
+                if not self.closed then pcall(Network.queryNetworkState,Network);self:statusRefresh() end
+            end) end
+        end
+        return true
+    end
+    self.ui:handleEvent(Event:new("ToggleWifi"));return true
+end
+function R:setFooterAction(key,value)
+    local F=require("readerxfooteractions")
+    if F.valid(key,value) then self.footer_actions[key]=value;save("footer_"..key,value) end
+end
+function R:footerGesture(gesture,ges)
+    local F=require("readerxfooteractions")
+    local g=self:geometry();local p=ges and ges.pos
+    if gesture=="tap" then self.footer_hold_consumed=false end
+    local action=F.resolve(self.footer_actions,gesture,g,p)
+    if not action then if gesture=="hold" then self.footer_hold_consumed=false end;return false end
+    if gesture=="hold" then self.footer_hold_consumed=true end
+    if action=="progress" then
+        local ratio=Layout.progress((p.x-g.margin)/(g.w-2*g.margin))
+        self.ui:handleEvent(Event:new("GotoPercent",ratio*100))
+    elseif action=="light" then self:showLightDialog()
+    elseif action=="quick" then if self.zones then self.zones:_dispatch("quick_panel",p) end
+    elseif action=="menu" then self.ui.menu:onPressMenu()
+    elseif action=="settings" then self:openSettings("footer_actions")
+    elseif action=="skim" then self.ui:handleEvent(Event:new("ShowSkimtoDialog"))
+    end
+    return true
+end
 function R:setSpacing(key,value)
     self.spacing[key]=Layout.offset(value,nil)
     if self.spacing[key]==nil then

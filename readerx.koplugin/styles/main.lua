@@ -20,7 +20,7 @@ local LABELS={
     paragraph={'Body paragraphs','Основной текст'},
 }
 local PROPERTIES={
-    heading={'size','font','align','bold','italic','before','after','page_start'},
+    heading={'page_start','size','font','align','bold','italic','before','after'},
     subtitle={'size','font','align','bold','italic','before','after'},
     epigraph={'size','font','align','bold','italic','left','right','before','after'},
     author={'size','font','align','bold','italic','before','after'},

@@ -42,7 +42,7 @@ function Control:baseline()
     self.previous=self:position()
 end
 function Control:periodic()
-    if self.reader.closed or self.reader.suspended or self.energy or not self:ready() then return false end
+    if self.reader.closed or self.reader.suspended or self.energy or self.android_session or not self:ready() then return false end
     local b=self:bridge()
     if not b.owner:canAutoSync() or b:isBusy() then return false end
     local p=self:position()
@@ -97,8 +97,8 @@ function Control:push(done,direction,quiet)
 end
 function Control:canEnergy()
     return self:ready() and self.device:hasWifiToggle()
-        and not self.energy and not self:bridge():isBusy()
-        and not self.network.pending_connection and not self.network.pending_connectivity_check
+        and not self.energy and not self.android_session and not self:bridge():isBusy()
+        and (self.android~=nil or (not self.network.pending_connection and not self.network.pending_connectivity_check))
 end
 function Control:restoreHook(session)
     if session.controller and session.controller.onNetworkConnected==session.wrapper then
@@ -203,7 +203,122 @@ function Control:energyPush(mode,direction)
     end
     return true
 end
+-- Android's stock backend opens Settings instead of toggling the radio.
+-- Do not feed it into Kindle's enableWifi/disableWifi callback protocol.
+function Control:restoreAndroidHooks(session)
+    for _,h in ipairs(session.hooks or {}) do
+        if h.controller[h.name]==h.wrapper then h.controller[h.name]=h.raw end
+    end
+end
+function Control:finishAndroid(session,ok,success,total,reason)
+    if self.android_session~=session then return end
+    self.android_session=nil
+    if session.poll then self.ui:unschedule(session.poll) end
+    self:restoreAndroidHooks(session)
+    if ok and session.direction=="push" then self.previous=session.progress end
+    local closing=self.reader.closed or reason=="closed" or reason=="suspend" or reason=="cancelled"
+    local direct_off=false
+    -- Do not disable an already connected radio after a failed transfer.
+    if ok or session.direct_on then direct_off=self.android.setWifi(false)==true end
+    if session.quiet and not ok and reason=="network" then
+        self.connection_error_seq=self:bridge() and self:bridge().seq
+    end
+    if not closing then
+        if ok and not direct_off then
+            -- A pull can produce a native conflict dialog on the next tick.
+            -- Leave it visible; user can switch Wi-Fi off in the system panel.
+            self.notify(true,success,total,"manual_off",session.direction)
+        elseif not ok and not session.quiet then
+            self.notify(false,success,total,reason,session.direction)
+        elseif session.direction=="push" and not session.quiet then
+            self.notify(true,success,total,nil,session.direction)
+        end
+    end
+    if self.reader.statusRefresh then self.reader:statusRefresh() end
+    if direct_off then
+        self.ui:scheduleIn(2,function()
+            if not self.reader.closed then
+                if self.network.queryNetworkState then pcall(self.network.queryNetworkState,self.network) end
+                if self.reader.statusRefresh then self.reader:statusRefresh() end
+            end
+        end)
+    end
+end
+function Control:pollAndroid(session)
+    if self.android_session~=session then return end
+    if session.poll then self.ui:unschedule(session.poll);session.poll=nil end
+    if self.reader.closed then self:finishAndroid(session,false,0,0,"closed");return end
+    if self.reader.suspended then return end
+    if (self.now or os.time)()>=session.deadline then
+        self:finishAndroid(session,false,0,0,"network");return
+    end
+    if self.android.wifiConnected() and self.network:isOnline() then
+        if not self:ready() or self:bridge():isBusy() then
+            self:finishAndroid(session,false,0,0,"busy");return
+        end
+        session.phase="transfer";session.progress=self:position()
+        if not session.progress then self:finishAndroid(session,false,0,0,"position");return end
+        local done=function(...) self:finishAndroid(session,...) end
+        if not self:push(done,session.direction,session.quiet) then self:finishAndroid(session,false,0,0,"busy") end
+        return
+    end
+    session.poll=function() self:pollAndroid(session) end
+    self.ui:scheduleIn(1,session.poll)
+end
+function Control:androidEnergy(direction)
+    if not self.android or not self:canEnergy() then return false end
+    local b=self:bridge()
+    local capability=self.android.bridgeStatus and self.android.bridgeStatus()
+    local session={direction=direction=="pull" and "pull" or "push",phase="connect",
+        deadline=(self.now or os.time)()+90,hooks={},
+        quiet=self.reader.energy_sync_mode=="quiet" and capability and capability.authorized==true}
+    self.connection_error_seq=nil
+    self.android_session=session
+    -- While the explicitly requested exchange is pending, do not allow
+    -- native auto-pull on Android focus/resume to race the manual operation.
+    local c=b.owner.progress_lifecycle_controller
+    if c then for _,name in ipairs{"onNetworkConnected","onResume","onSuspend"} do
+        local old=c[name]
+        if type(old)=="function" then
+            local h={controller=c,name=name,raw=rawget(c,name)}
+            h.wrapper=function(owner,...)
+                if self.android_session==session then return end
+                return old(owner,...)
+            end
+            c[name]=h.wrapper;session.hooks[#session.hooks+1]=h
+        end
+    end end
+    if self.reader.statusRefresh then self.reader:statusRefresh() end
+    if not self.android.wifiConnected() then
+        local enabled=self.android.wifiEnabled and self.android.wifiEnabled()
+        if enabled~=true then session.direct_on=self.android.setWifi(true)==true end
+        if not session.direct_on then
+            session.quiet=false
+            if not self.android.openWifi() then
+                self:finishAndroid(session,false,0,0,"network");return true
+            end
+        end
+    end
+    self:pollAndroid(session)
+    return true
+end
+function Control:resumeAndroid()
+    local s=self.android_session
+    if s and s.phase=="connect" then self:pollAndroid(s) end
+end
+function Control:cancelAndroid()
+    local s=self.android_session
+    if not s then return false end
+    if s.phase=="transfer" then
+        local b=self:bridge()
+        if self.push_timeout then self.ui:unschedule(self.push_timeout);self.push_timeout=nil end
+        if b then b:cancelPush("cancelled") end
+    end
+    self:finishAndroid(s,false,0,0,"cancelled")
+    return true
+end
 function Control:status()
+    if self.android_session then return "busy" end
     if self.energy and self.energy.quiet then return "busy" end
     local b=self:bridge()
     if b and self.connection_error_seq~=nil and self.connection_error_seq==b.seq then return "error" end
@@ -211,11 +326,13 @@ end
 function Control:stop(reason)
     self:stopTimer()
     local s=self.energy
+    local a=self.android_session
     local b=self:bridge()
     if self.push_timeout then
         self.ui:unschedule(self.push_timeout);self.push_timeout=nil
         if b then b:cancelPush(reason or "cancelled") end
     end
     if s and self.energy==s then self:finishEnergy(s,false,0,0,reason or "cancelled") end
+    if a and self.android_session==a then self:finishAndroid(a,false,0,0,reason or "cancelled") end
 end
 return Control

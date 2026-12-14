@@ -6,7 +6,7 @@ local sha=require("ffi/sha2")
 local json=require("json")
 local Archive=require("ffi/archiver")
 local lib=ffi.loadlib("archive","13")
-local M={VERSION="1.0.0-beta.14"}
+local M={VERSION="1.0.0-beta.15"}
 local BASE="https://raw.githubusercontent.com/genrudko/libraryx-plugin/readerx-suite-updates/artifacts/"
 local HOST="raw.githubusercontent.com"
 local names={"readerx.koplugin","libraryx.koplugin","deluxe-sync.koplugin"}

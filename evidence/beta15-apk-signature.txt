@@ -1,0 +1,20 @@
+package: org.readerx.wifibridge
+uses-permission: name='android.permission.ACCESS_WIFI_STATE'
+uses-permission: name='android.permission.CHANGE_WIFI_STATE'
+Verifies
+Verified using v1 scheme (JAR signing): true
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: CN=ReaderX Wi-Fi Bridge
+Signer #1 certificate SHA-256 digest: f835bb0610140564309f43f038e1b5bf39a2fc102086b8569283df06ebd5beb2
+Signer #1 certificate SHA-1 digest: a3e54b015a43a82e1c2bb6ed6ca9a772fe0d25ec
+Signer #1 certificate MD5 digest: f20137d8e8017e3cc5876baaa4270e27
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 3072
+Signer #1 public key SHA-256 digest: fa977dd20b3d83414cabb619b3059ebb3ecd8c51d82365e709e33b0395bb782c
+Signer #1 public key SHA-1 digest: f65b437dc0e444e37eb85392e3fe1154c70b3c4a
+Signer #1 public key MD5 digest: a38dd4cf663b3e21dfcde59bef24097c

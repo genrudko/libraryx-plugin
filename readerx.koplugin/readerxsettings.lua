@@ -210,7 +210,7 @@ function C:page(frame,v)
   nav("profiles",t("Профили и обслуживание","Profiles and maintenance"),self:integratedStyles() and "profiles" or "full_backup",nil,t("Сохранение, архивы, сброс","Save, archives, reset"),nil,nil,"settings_profiles")
   if r.ui.libraryx then nav("libraryx",t("Библиотека LibraryX","LibraryX library"),"libraryx",nil,t("Каталог, папки, настройки библиотеки","Catalog, folders, library settings"),nil,nil,"library") end
   nav("updates",t("Обновление ReaderX Suite","ReaderX Suite update"),"updates",nil,t("Проверить и установить весь комплект по Wi-Fi","Check and install the complete suite over Wi-Fi"),nil,nil,"settings_sync")
-  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.14",nil,nil,"book_info")
+  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.15",nil,nil,"book_info")
  elseif route=="libraryx" and r.ui.libraryx then
   title="LibraryX"
   local lx=r.ui.libraryx
@@ -230,6 +230,7 @@ function C:page(frame,v)
   choice("scale",t("Размер служебного текста","Status text size"),r.scale,{
    {key=80,label=t("Мелкий","Small")},{key=100,label=t("Обычный","Normal")},{key=130,label=t("Крупный","Large")}},
    function(x) r.scale=x;save("scale",x);r:freeText();if r.active then r:reflow() end end)
+  nav("footer_actions",t("Нажатия на нижнюю панель","Footer gestures"),"footer_actions",nil,t("Тап и удержание на линейке и строке состояния","Tap and hold on ruler and status line"))
   nav("spacing",t("Отступы и поля колонтитулов","Header and footer spacing"),"spacing")
   toggle("subchapters",t("Отметки подглав на шкале","Subchapter ticks"),r.subchapter_ticks,function(x)
    r.subchapter_ticks=x;save("subchapter_ticks",x);r.chapter_marker_cache=nil;r:refresh(true)
@@ -238,6 +239,27 @@ function C:page(frame,v)
   toggle("wifi_indicator",t("Wi-Fi","Wi-Fi"),r.show_wifi,function(x) r.show_wifi=x;save("show_wifi",x);r:refresh(true) end)
   toggle("sync_indicator",t("Состояние синхронизации","Sync status"),r.show_sync,function(x) r.show_sync=x;save("show_sync",x);r:refresh(true) end)
   action("layout_preview",t("Посмотреть страницу","Preview page"),function() v:enterPreview() end)
+ elseif route=="footer_actions" then
+  title=t("Нажатия на нижнюю панель","Footer gestures")
+  local F=require("readerxfooteractions")
+  local labels={progress=t("Перейти к позиции касания","Jump to tapped position"),skim=t("Листание с кнопками","Skim dialog"),
+   light=t("Настройки подсветки","Frontlight settings"),quick=t("Быстрое меню","Quick menu"),menu=t("Главное меню","Main menu"),
+   settings=t("Настройки нижней панели","Footer settings"),none=t("Нет действия","No action")}
+  local items={}
+  for _,id in ipairs(F.actions) do items[#items+1]={key=id,label=labels[id]} end
+  for _,group in ipairs{{"ruler",t("ЛИНЕЙКА ПРОГРЕССА","PROGRESS RULER")},{"status",t("СТРОКА СОСТОЯНИЯ","STATUS LINE")}} do
+   section(group[2])
+   for _,gesture in ipairs{{"tap",t("Короткое нажатие","Tap")},{"hold",t("Длительное нажатие","Hold")}} do
+    local k=group[1].."_"..gesture[1]
+    choice(k,gesture[2],r.footer_actions[k],items,function(x)r:setFooterAction(k,x)end)
+   end
+  end
+  note("footer_scope",t("Только нижняя панель ReaderX","ReaderX footer only"),t("Остальные зоны касания и выделение текста сохраняются.","Other tap zones and text selection remain unchanged."))
+  action("footer_reset",t("Восстановить стандартные действия","Reset footer gestures"),function()
+   self:confirm(t("Сбросить четыре назначения нижней панели?","Reset the four footer assignments?"),function()
+    for k,x in pairs(F.defaults) do r:setFooterAction(k,x) end
+   end)
+  end)
  elseif route=="spacing" then
   title=t("Отступы колонтитулов","Reading layout spacing")
   for _,f in ipairs{{"top_edge",t("Верхняя строка от края","Header inset")},{"top_gap",t("От верхней строки до текста","Header to text")},{"bottom_gap",t("От текста до нижней панели","Text to footer")},{"bottom_edge",t("Нижняя строка от края","Footer inset")}} do
@@ -254,6 +276,11 @@ function C:page(frame,v)
   action("spacing_preview",t("Посмотреть страницу","Preview page"),function() v:enterPreview() end)
  elseif route=="text" then
   title=t("Оформление текста","Text appearance")
+  if self:styleReady() then
+   nav("chapter_break",t("Разрывы страниц и начало главы","Chapter page breaks"),"chapter_break",nil,t("Том, часть и первая глава вместе или раздельно","Group consecutive volume, part and chapter headings or split"))
+  elseif r.legacy_styles then
+   note("chapter_break_legacy",t("Подключён старый CrossReader","Legacy CrossReader is active"),t("Отключи отдельный CrossReader Styles, чтобы использовать встроенные настройки ReaderX.","Disable the separate CrossReader Styles plugin to use integrated ReaderX styles."))
+  end
   section(t("ТИПОГРАФИКА","TYPOGRAPHY"))
   local fields=Typography.fields(r)
   for _,f in ipairs(fields) do
@@ -270,6 +297,19 @@ function C:page(frame,v)
   elseif s and r.legacy_styles and s.openEditor then
    action("legacy_styles",t("Редактор установленного CrossReader","Installed CrossReader editor"),function() s:openEditor() end,t("Отдельный плагин; старый интерфейс.","Separate plugin; legacy interface."))
   else note("unsupported",t("Стили FB2/EPUB недоступны","FB2/EPUB styles unavailable"),t("В этом формате доступна только штатная типографика.","Only native typography is available for this format.")) end
+ elseif route=="chapter_break" and self:styleReady() then
+  title=t("Разрывы страниц","Chapter page breaks")
+  for _,f in ipairs(s:settingsFields("heading")) do
+   if f.key=="page_start" then
+    for _,item in ipairs(f.choices) do
+     local selected=item.key
+     row("break:"..selected,item.label,{toggle=f.value==selected,action=function()
+      s:settingsApply("heading","page_start",selected);v:refresh()
+     end})
+    end
+   end
+  end
+  draftActions()
  elseif route=="margins" then
   title=t("Поля текста","Text margins")
   for _,f in ipairs(Typography.fields(r)) do if f.key:match("^margin_") then number(f.key,f.label,f.value,f.min,f.max,f.step,f.unit,f.apply) end end
@@ -316,6 +356,7 @@ function C:page(frame,v)
  elseif route=="zones" and z then
   title=t("Зоны касания","Tap zones")
   toggle("grid_enabled",t("Использовать сетку 3 × 3","Enable 3 × 3 grid"),z.enabled,function(x) z.enabled=x;z:_save() end,nil,Device:isTouchDevice())
+  nav("footer_actions",t("Нажатия на нижнюю панель","Footer gestures"),"footer_actions")
   section(t("СХЕМА · ВЫБЕРИ ЗОНУ","MAP · SELECT A ZONE"))
   rows[#rows+1]={kind="zonegrid",zones=z.zones,sizes=z.sizes,short=function(i) return z:_shortActionName(z.profile.short[i]) end,
    name=function(i) return z:_actionName(z.profile.short[i]) end,choose=function(i) v:push("zone_action",{index=i}) end}
@@ -481,7 +522,24 @@ function C:page(frame,v)
   action("pull",t("Получить позицию","Pull progress"),function() r.ui:handleEvent(Event:new("DeluxeSyncPullProgress")) end,nil,Sync.available(r.ui,"deluxe_pull"))
   local energy_modes={{key="normal",label=t("Обычный (с уведомлениями)","Normal (with notifications)")}}
   if quiet then energy_modes[#energy_modes+1]={key="quiet",label=t("Тихий (только индикатор)","Silent (indicator only)")} end
-  choice("energy_mode",t("Режим энергосберегающей кнопки","Energy sync button mode"),r.energy_sync_mode,energy_modes,function(x) r:setEnergySyncMode(x) end)
+  if r.android_bridge then
+   local capability=r.android_bridge.bridgeStatus()
+   local authorized=capability and capability.authorized
+   if authorized then
+    note("android_wifi",t("ReaderX Wi-Fi Bridge подключён","ReaderX Wi-Fi Bridge authorized"),t("Автоматическое управление Wi-Fi разрешено. При отказе Android будет предложена системная панель.","Automatic Wi-Fi control authorized. If Android rejects it, the system panel is offered."))
+    energy_modes[#energy_modes+1]={key="quiet",label=t("Тихий (только индикатор)","Silent (indicator only)")}
+   else
+    note("android_wifi",t("Wi-Fi на Android","Wi-Fi on Android"),t("Без помощника при запрете прямого переключения открывается системная панель. Обмен продолжится после подключения; выключение потребует ручного переключения.","Without the helper, Android's system panel opens if direct toggling is denied. Sync resumes on connection; turning off requires manual action."))
+    action("wifi_bridge",capability and t("Разреши управление в Wi-Fi Bridge","Authorize in Wi-Fi Bridge") or t("Скачать ReaderX Wi-Fi Bridge","Download ReaderX Wi-Fi Bridge"),function()
+     if capability then self:info(t("Открой ReaderX Wi-Fi Bridge и включи разрешение для KOReader.","Open ReaderX Wi-Fi Bridge and authorize KOReader."))
+     else Device:openLink("https://raw.githubusercontent.com/genrudko/libraryx-plugin/readerx-suite-updates/artifacts/ReaderX-WiFi-Bridge-1.0.apk") end
+    end)
+   end
+   choice("energy_mode",t("Режим энергосберегающей кнопки","Energy sync button mode"),authorized and r.energy_sync_mode or "normal",energy_modes,function(x)r:setEnergySyncMode(x)end)
+   if r.sync_control.android_session then action("cancel_energy",t("Отменить ожидающий обмен","Cancel pending exchange"),function() r.sync_control:cancelAndroid();v:refresh() end) end
+  else
+   choice("energy_mode",t("Режим энергосберегающей кнопки","Energy sync button mode"),r.energy_sync_mode,energy_modes,function(x) r:setEnergySyncMode(x) end)
+  end
   action("energy",t("Wi-Fi → отправить → выключить","Wi-Fi → push → off"),function() r:energySync() end,nil,r:canEnergySync())
   action("energy_pull",t("Wi-Fi → получить → выключить","Wi-Fi → pull → off"),function() r:energySync("pull") end,nil,r:canEnergySync())
   if r.sync_bridge and r.sync_bridge.deferred_pull then
@@ -728,7 +786,7 @@ function C:page(frame,v)
   end
  elseif route=="about" then
   title=t("О ReaderX","About ReaderX")
-  note("version","ReaderX 1.0.0-beta.14",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("version","ReaderX 1.0.0-beta.15",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
   note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
   note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
  else

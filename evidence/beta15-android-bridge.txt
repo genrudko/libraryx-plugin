@@ -1,0 +1,6 @@
+STATE true false false false
+PASS unauthorized client cannot toggle
+STATE true true true true
+PASS radio disabled through actual JNI and provider
+PASS radio enabled and Wi-Fi network connected
+PASS native brightness broadcast sent (receiver not available in emulator)

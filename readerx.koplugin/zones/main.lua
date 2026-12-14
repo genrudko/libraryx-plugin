@@ -211,7 +211,8 @@ function CrossReaderZones:_quickAvailable(action)
     if (action=="sync_settings" or action=="backup_settings") and self.readerx and self.readerx.openSettings then return true end
     if action=="deluxe_push" or action=="deluxe_pull" or action=="deluxe_auto" then return require("readerxsync").available(self.ui,action) end
     if action=="none" then return false end
-    if action=="frontlight" or action=="light_toggle" then return Device:hasFrontlight() end
+    if action=="frontlight" then return Device:hasFrontlight() or (self.readerx and self.readerx.android_bridge and self.readerx.android_bridge.isOnyx()) or false end
+    if action=="light_toggle" then return Device:hasFrontlight() end
     if action=="wifi_toggle" then return Device:hasWifiToggle() end
     if action=="font_bigger" or action=="font_smaller" then return self.ui.rolling~=nil and self.ui.font~=nil end
     if action=="visual_styles" then return self.readerx and self.readerx.styles~=nil end
@@ -369,6 +370,8 @@ end
 
 function CrossReaderZones:_dispatch(action,pos)
     if self.readerx and self.readerx.openSettings then
+        if action=="frontlight" and self.readerx.showLightDialog then return self.readerx:showLightDialog() end
+        if action=="wifi_toggle" and self.readerx.toggleWifi then return self.readerx:toggleWifi() end
         if action=="readerx_settings" then return self.readerx:openSettings() end
         if action=="edit_panel" then return self.readerx:openSettings("quick") end
         if action=="sync_settings" then return self.readerx:openSettings("sync") end

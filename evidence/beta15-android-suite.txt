@@ -1,0 +1,4 @@
+PASS actual Android suite loads; chapter break shortcut, four footer controls and shared light dispatch
+PASS real Android energy push: radio enabled, actual HTTP acknowledged, radio disabled
+PASS real Android energy pull: radio enabled, actual HTTP received, radio disabled
+PASS TOTAL 3
