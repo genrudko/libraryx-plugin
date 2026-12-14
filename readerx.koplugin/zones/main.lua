@@ -391,7 +391,10 @@ function CrossReaderZones:_dispatch(action,pos)
     if action=="recent_books" then return self:_event("ShowHist") end
     if action=="rotate_left" then return self:_event("IterateRotation",true) end
     if action=="rotate_right" then return self:_event("IterateRotation",false) end
-    if action=="rotate_180" then return self:_event("InvertRotation") end
+    if action=="rotate_180" then
+        if self.readerx and self.readerx.rotate180 then return self.readerx:rotate180() end
+        return self:_event("InvertRotation")
+    end
     if action=="night_mode" then return self:_event("ToggleNightMode") end
     if action == "sync_settings" or action == "backup_settings" then
         local sync=self.ui and self.ui.crossreadersync

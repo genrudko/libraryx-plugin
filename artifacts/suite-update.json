@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "version": "1.0.0-beta.19",
-  "file": "ReaderX-Suite-beta.19.zip",
-  "size": 867220,
-  "sha256": "fdfa2dbc093dbd5b46a28fd752f2c257827b7caf8bebcb30475c33178dc1392a",
-  "notes": "Android: фактический индикатор Wi-Fi и удержание футера с открытием подсветки после отпускания. LibraryX: единый интерфейс настроек Suite."
+  "version": "1.0.0-beta.20",
+  "file": "ReaderX-Suite-beta.20.zip",
+  "size": 869204,
+  "sha256": "0655fa0c3845ab4b43a1ca2fa955c5b9bd3a899aae92ff932b670eeb2e2058f5",
+  "notes": "Экспериментальный системный поворот 180° на Onyx через команду прошивки. Для Kindle и остальных Android сохранён штатный поворот."
 }

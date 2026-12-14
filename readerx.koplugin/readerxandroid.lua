@@ -38,12 +38,19 @@ local function context(fn)
     if good then return result,why end
     return nil,tostring(result)
 end
-local function intent(action,broadcast)
+local function intent(action,broadcast,extras)
     return context(function(h)
         local j,e=h.j,h.env
         local cls=h.ref(j.FindClass(e,"android/content/Intent"))
         local ctor=h.check(j.GetMethodID(e,cls,"<init>","(Ljava/lang/String;)V"))
         local obj=h.ref(j.NewObject(e,cls,ctor,h:str(action)))
+        if extras then
+            local ffi=require("ffi")
+            local put=h.check(j.GetMethodID(e,cls,"putExtra","(Ljava/lang/String;I)Landroid/content/Intent;"))
+            for key,value in pairs(extras) do
+                h.ref(j.CallObjectMethod(e,obj,put,h:str(key),ffi.new("int",value)))
+            end
+        end
         local method=h:method(h.activity,broadcast and "sendBroadcast" or "startActivity","(Landroid/content/Intent;)V")
         j.CallVoidMethod(e,h.activity,method,obj);h.check(true)
         return true
@@ -53,6 +60,40 @@ function M.showLight()
     if not M.isOnyx() then return false end
     -- Exact broadcast used by AlReaderX OnyxUtils.showSystemBrightnessDialog.
     return intent("action.show.brightness.dialog",true)
+end
+-- Use Android Surface rotation, not KOReader's LinuxFB orientation
+-- mapping (which also depends on the device's natural orientation).
+function M.displayRotation()
+    return context(function(h)
+        local j,e=h.j,h.env
+        local wm=h.ref(j.CallObjectMethod(e,h.activity,h:method(h.activity,"getWindowManager","()Landroid/view/WindowManager;")))
+        local display=h.ref(j.CallObjectMethod(e,wm,h:method(wm,"getDefaultDisplay","()Landroid/view/Display;")))
+        local rotation=tonumber(j.CallIntMethod(e,display,h:method(display,"getRotation","()I")))
+        h.check(true)
+        assert(rotation>=0 and rotation<=3,"invalid Surface rotation")
+        return rotation
+    end)
+end
+function M.requestedOrientation()
+    return context(function(h)
+        local j,e=h.j,h.env
+        local result=j.CallIntMethod(e,h.activity,h:method(h.activity,"getRequestedOrientation","()I"));h.check(true)
+        return tonumber(result)
+    end)
+end
+function M.setRequestedOrientation(value)
+    return context(function(h)
+        local j,e=h.j,h.env
+        j.CallVoidMethod(e,h.activity,h:method(h.activity,"setRequestedOrientation","(I)V"),require("ffi").new("int",value))
+        h.check(true)
+        return true
+    end)
+end
+function M.sendOnyxRotation(rotation)
+    if not M.isOnyx() or type(rotation)~="number" or rotation%1~=0 or rotation<0 or rotation>3 then return false end
+    -- Exact vendor action and integer extras used by AlReaderX RotationUtils.
+    -- The system owns display and touch rotation; never fake the framebuffer.
+    return intent("com.onyx.action.ROTATION",true,{rotation=rotation,args_rotate_by=1})
 end
 function M.openWifi()
     if tonumber(android().app.activity.sdkVersion)>=29 then

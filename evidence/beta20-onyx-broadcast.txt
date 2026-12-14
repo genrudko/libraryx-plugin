@@ -1,0 +1,5 @@
+start 0 5
+result false timeout 2 requested 5
+DONE
+12-14 19:36:54.799  4944  4944 I ReaderXRotationQA: action=com.onyx.action.ROTATION rotation=2 args_rotate_by=1
+12-14 19:36:56.955  4944  4944 I ReaderXRotationQA: action=com.onyx.action.ROTATION rotation=2 args_rotate_by=1

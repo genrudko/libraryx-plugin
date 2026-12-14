@@ -31,6 +31,20 @@ function R:init()
     self.texts={};self.status_images={};self.patches={}
     self.footer_actions=require("readerxfooteractions").load(setting)
     if Device:isAndroid() then self.android_bridge=require("readerxandroid") end
+    self.onyx_system_rotation=setting("onyx_system_rotation",true)~=false
+    if self.android_bridge and self.android_bridge.isOnyx() then
+        self.onyx_rotation=require("readerxrotation").new(self.android_bridge,UI,function(ok,reason)
+            if self.closed then return end
+            if ok then
+                UI:setDirty(self.view and self.view.dialog or self.ui,"full")
+            else
+                logger.warn("ReaderX Onyx rotation:",reason)
+                UI:show(require("ui/widget/infomessage"):new{
+                    text=l("Onyx не подтвердил поворот экрана. Можно отключить системный поворот Onyx в настройках ReaderX.",
+                        "Onyx did not confirm screen rotation. You can disable Onyx system rotation in ReaderX settings."),timeout=4})
+            end
+        end)
+    end
     self.show_wifi=setting("show_wifi",true)
     self.show_sync=setting("show_sync",true)
     local interval=tonumber(setting("sync_interval",0)) or 0
@@ -522,6 +536,7 @@ function R:onOutOfScreenSaver()
     end)
 end
 function R:onCloseDocument()
+    if self.onyx_rotation then self.onyx_rotation:cancel() end
     if self.light_presets then self.light_presets:close();self.light_presets=nil end
     if self.settings_controller then self.settings_controller:forceClose() end
     if self.zones and self.zones.close then self.zones:close() end
@@ -529,7 +544,17 @@ function R:onCloseDocument()
     if self.styles and not self.legacy_styles then self.styles:onCloseDocument() end
     self:deactivate(false)
 end
-function R:onCloseWidget() self.closed=true;if self.light_presets then self.light_presets:close();self.light_presets=nil end;if self.settings_controller then self.settings_controller:forceClose() end;if self.zones and self.zones.close then self.zones:close() end;self:detachSync();self:deactivate(false);self:freeText() end
+function R:onCloseWidget() self.closed=true;if self.onyx_rotation then self.onyx_rotation:cancel() end;if self.light_presets then self.light_presets:close();self.light_presets=nil end;if self.settings_controller then self.settings_controller:forceClose() end;if self.zones and self.zones.close then self.zones:close() end;self:detachSync();self:deactivate(false);self:freeText() end
+function R:rotate180()
+    if self.onyx_rotation and self.onyx_system_rotation then return self.onyx_rotation:start() end
+    self.ui:handleEvent(Event:new("InvertRotation"))
+    return true
+end
+function R:setOnyxSystemRotation(enabled)
+    if self.onyx_rotation then self.onyx_rotation:cancel() end
+    self.onyx_system_rotation=enabled==true
+    save("onyx_system_rotation",self.onyx_system_rotation)
+end
 function R:showLightDialog()
     if self.android_bridge then
         local ok=self.android_bridge.showLight()

@@ -225,7 +225,7 @@ function C:page(frame,v)
   nav("profiles",t("Профили и обслуживание","Profiles and maintenance"),self:integratedStyles() and "profiles" or "full_backup",nil,t("Сохранение, архивы, сброс","Save, archives, reset"),nil,nil,"settings_profiles")
   if r.ui.libraryx then nav("libraryx",t("Библиотека LibraryX","LibraryX library"),"libraryx",nil,t("Каталог, папки, настройки библиотеки","Catalog, folders, library settings"),nil,nil,"library") end
   nav("updates",t("Обновление ReaderX Suite","ReaderX Suite update"),"updates",nil,t("Проверить и установить весь комплект по Wi-Fi","Check and install the complete suite over Wi-Fi"),nil,nil,"settings_sync")
-  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.19",nil,nil,"book_info")
+  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.20",nil,nil,"book_info")
  elseif route=="libraryx" and r.ui.libraryx then
   title="LibraryX"
   local lx=r.ui.libraryx
@@ -362,6 +362,10 @@ function C:page(frame,v)
   toggle("subchapters",t("Отметки подглав на шкале","Subchapter ticks"),r.subchapter_ticks,function(x)
    r.subchapter_ticks=x;save("subchapter_ticks",x);r.chapter_marker_cache=nil;r:refresh(true)
   end)
+  if r.onyx_rotation then
+   toggle("onyx_system_rotation",t("Системный поворот Onyx","Onyx system rotation"),r.onyx_system_rotation,
+    function(x)r:setOnyxSystemRotation(x)end,t("Для кнопки 180°. Экспериментальный режим через прошивку Onyx.","For the 180° button. Experimental vendor rotation."))
+  end
   section(t("ИНДИКАТОРЫ","INDICATORS"))
   toggle("wifi_indicator",t("Wi-Fi","Wi-Fi"),r.show_wifi,function(x) r.show_wifi=x;save("show_wifi",x);r:refresh(true) end)
   toggle("sync_indicator",t("Состояние синхронизации","Sync status"),r.show_sync,function(x) r.show_sync=x;save("show_sync",x);r:refresh(true) end)
@@ -913,7 +917,7 @@ function C:page(frame,v)
   end
  elseif route=="about" then
   title=t("О ReaderX","About ReaderX")
-  note("version","ReaderX 1.0.0-beta.19",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("version","ReaderX 1.0.0-beta.20",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
   note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
   note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
  else
