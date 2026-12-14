@@ -337,17 +337,11 @@ function M.apply(plan)
     return plan.safety
 end
 function M.schedule(plan)
-    local userpatch=require("userpatch")
-    local original=userpatch.applyPatches
-    userpatch.applyPatches=function(priority)
-        original(priority)
-        if priority==userpatch.on_exit then
-            userpatch.applyPatches=original
-            local ok,result=pcall(M.apply,plan)
-            local f=io.open(M.folder(plan.roots).."/last-restore.txt","w")
-            if f then f:write(ok and "OK\n" or "ERROR\n",tostring(result),"\n");f:close() end
-            if not ok then require("logger").err("ReaderX restore:",result) end
-        end
-    end
+    require("readerxshutdown").schedule(function()
+        local ok,result=pcall(M.apply,plan)
+        local f=io.open(M.folder(plan.roots).."/last-restore.txt","w")
+        if f then f:write(ok and "OK\n" or "ERROR\n",tostring(result),"\n");f:close() end
+        if not ok then require("logger").err("ReaderX restore:",result) end
+    end)
 end
 return M

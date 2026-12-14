@@ -6,7 +6,7 @@ local sha=require("ffi/sha2")
 local json=require("json")
 local Archive=require("ffi/archiver")
 local lib=ffi.loadlib("archive","13")
-local M={VERSION="1.0.0-beta.15"}
+local M={VERSION="1.0.0-beta.16"}
 local BASE="https://raw.githubusercontent.com/genrudko/libraryx-plugin/readerx-suite-updates/artifacts/"
 local HOST="raw.githubusercontent.com"
 local names={"readerx.koplugin","libraryx.koplugin","deluxe-sync.koplugin"}
@@ -259,16 +259,15 @@ function M.rollbackPlan(paths)
 end
 function M.discard(plan) if plan.tx then guard(plan.tx);remove(plan.tx) end end
 function M.schedule(plan)
- local userpatch=require("userpatch");local original=userpatch.applyPatches
- userpatch.applyPatches=function(priority)
-  original(priority)
-  if priority==userpatch.on_exit then
-   userpatch.applyPatches=original
-   local ok,result=pcall(M.apply,plan)
-   pcall(write,plan.paths.work.."/last-update.txt",(ok and "OK\n" or "ERROR\n")..tostring(result).."\n")
-   if not ok then require("logger").err("ReaderX Suite update:",result) end
-  end
- end
+ require("readerxshutdown").schedule(function()
+  local ok,result=pcall(M.apply,plan)
+  local report=plan.paths.work.."/last-update.txt"
+  local wrote=pcall(function()
+   write(report,(ok and "OK\n" or "ERROR\n")..tostring(result).."\n")
+   syncfile(report)
+  end)
+  if not ok or not wrote then require("logger").err("ReaderX Suite update:",result) end
+ end)
 end
 function M.report(paths)
  local p=paths.work.."/last-update.txt"

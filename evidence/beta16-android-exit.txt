@@ -1,0 +1,7 @@
+PASS verified bundle staged through settings; native Android Exit scheduled
+OK
+1.0.0-beta.16
+    ["readerx_qa_beta16_update"] = "preserved",
+total 16
+-rw------- 1 u0_a127 u0_a127   17 2026-12-14 00:31 last-update.txt
+drwx------ 5 u0_a127 u0_a127 4096 2026-12-14 00:31 previous

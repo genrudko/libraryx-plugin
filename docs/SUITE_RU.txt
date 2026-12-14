@@ -1,5 +1,5 @@
-ReaderX Suite beta.15
-ReaderX 1.0.0-beta.15 + LibraryX 2.0.0 + Deluxe-Sync 0.2.0.7 (ru)
+ReaderX Suite beta.16
+ReaderX 1.0.0-beta.16 + LibraryX 2.0.0 + Deluxe-Sync 0.2.0.7 (ru)
 Закройте KOReader. Распакуйте три каталога в koreader/plugins/.
 Замените только эти три каталога; не удаляйте настройки, книги и .sdr.
 Настройки ReaderX: Инструменты → Настройки ReaderX.

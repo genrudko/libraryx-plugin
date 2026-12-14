@@ -22,7 +22,7 @@ assert(not pcall(U.validate,{schema=1,version=m.version,file="../bad.zip",size=m
 assert(U.check(function(url,sink) assert(url:match("suite%-update%.json$"));sink(json.encode(m));sink(nil) end).version==m.version)
 U.VERSION="1.0.0-beta.13"
 local function fetch(url,sink)
- assert(url:match("ReaderX%-Suite%-beta%.14%.zip$"))
+ assert(url:sub(-#m.file)==m.file)
  for i=1,#data,16384 do sink(data:sub(i,i+16383)) end;sink(nil)
 end
 assert(not pcall(U.prepare,paths,m,function(_,sink)sink(data:sub(1,-2))end))
@@ -43,13 +43,13 @@ print("PASS interrupted directory swap rolls back all three modules")
 assert(U.apply(plan)==m.version)
 for _,p in ipairs(names) do assert(not lfs.attributes(dir.."/plugins/"..p.."/old-marker")) end
 assert(U.hasRollback(paths) and read(dir.."/settings.reader.lua")=="keep all settings")
-assert(read(dir.."/plugins/readerx.koplugin/_meta.lua"):find("beta.14",1,true))
+assert(read(dir.."/plugins/readerx.koplugin/_meta.lua"):find(m.version,1,true))
 assert(read(dir.."/plugins/deluxe-sync.koplugin/i18n/ru.json"):find("синхронизац"))
 assert(U.apply(U.rollbackPlan(paths))=="rollback")
 for _,p in ipairs(names) do assert(read(dir.."/plugins/"..p.."/old-marker")=="old "..p) end
 assert(read(dir.."/settings.reader.lua")=="keep all settings")
 assert(U.apply(U.rollbackPlan(paths))=="rollback")
-assert(read(dir.."/plugins/readerx.koplugin/_meta.lua"):find("beta.14",1,true))
+assert(read(dir.."/plugins/readerx.koplugin/_meta.lua"):find(m.version,1,true))
 print("PASS verified full bundle install, rollback, redo, settings unchanged")
 local A=require("ffi/archiver")
 local function reject(entries)

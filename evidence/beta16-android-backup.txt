@@ -1,0 +1,4 @@
+PASS synthetic backup staged in actual Android KOReader
+OK
+/storage/emulated/0/rx-beta16-backup-qa/data/readerx-backups/koreader-20261214-003204-2544cdd4aae19542f2e19391.zip
+return {marker='original'}
