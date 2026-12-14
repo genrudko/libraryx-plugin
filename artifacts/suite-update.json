@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "version": "1.0.0-beta.18",
-  "file": "ReaderX-Suite-beta.18.zip",
-  "size": 863834,
-  "sha256": "f1fb7adfa52ebf9e4ab37557037fdfc220e00b8baafbcb515ac8099ac29b23b6",
-  "notes": "Исправлен приоритет разрывов страниц: том и первая глава вместе даже при конфликтующих CSS-правках KOReader. Сохранены предыдущие исправления."
+  "version": "1.0.0-beta.19",
+  "file": "ReaderX-Suite-beta.19.zip",
+  "size": 867220,
+  "sha256": "fdfa2dbc093dbd5b46a28fd752f2c257827b7caf8bebcb30475c33178dc1392a",
+  "notes": "Android: фактический индикатор Wi-Fi и удержание футера с открытием подсветки после отпускания. LibraryX: единый интерфейс настроек Suite."
 }

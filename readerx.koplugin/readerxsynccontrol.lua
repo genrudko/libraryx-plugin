@@ -235,7 +235,9 @@ function Control:finishAndroid(session,ok,success,total,reason)
         end
     end
     if self.reader.statusRefresh then self.reader:statusRefresh() end
-    if direct_off then
+    if direct_off and self.reader.watchAndroidWifi and not closing then
+        self.reader:watchAndroidWifi()
+    elseif direct_off then
         self.ui:scheduleIn(2,function()
             if not self.reader.closed then
                 if self.network.queryNetworkState then pcall(self.network.queryNetworkState,self.network) end
@@ -249,6 +251,7 @@ function Control:pollAndroid(session)
     if session.poll then self.ui:unschedule(session.poll);session.poll=nil end
     if self.reader.closed then self:finishAndroid(session,false,0,0,"closed");return end
     if self.reader.suspended then return end
+    if self.reader.statusRefresh then self.reader:statusRefresh() end
     if (self.now or os.time)()>=session.deadline then
         self:finishAndroid(session,false,0,0,"network");return
     end

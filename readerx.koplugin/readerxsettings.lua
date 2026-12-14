@@ -34,11 +34,26 @@ function C:open(route)
  end
  local r=self.owner
  if r.closed then return false end
- if r.ui.menu and r.ui.menu.menu_container then r.ui.menu:onCloseReaderMenu() end
- self.view=View:new{controller=self,initial="root"}
- if route and route~="root" then self.view:push(route) end
+ if not self.library_only and r.ui.menu and r.ui.menu.menu_container then r.ui.menu:onCloseReaderMenu() end
+ local initial=self.library_only and "library_settings" or "root"
+ self.view=View:new{controller=self,initial=initial}
+ if route and route~=initial then self.view:push(route) end
  UI:show(self.view)
  return true
+end
+-- Also used by bundled LibraryX when no book is open. The standalone
+-- upstream plugin retains its own settings if ReaderX is not installed.
+function C.openLibrary(lx)
+ if not lx or not lx.ui then return false end
+ local r=lx.ui.readerx
+ if r and r.openSettings and not r.closed then return r:openSettings("library_settings") end
+ local c=lx.readerx_library_settings
+ if not c then
+  local path=lx.path:gsub("/+$",""):gsub("libraryx%.koplugin$","readerx.koplugin")
+  c=C.new{ui=lx.ui,path=path,libraryx=lx};c.library_only=true
+  lx.readerx_library_settings=c
+ end
+ return c:open("library_settings")
 end
 function C:refreshSync()
  if not self.view or self.view.closed or self.view.preview then return end
@@ -210,7 +225,7 @@ function C:page(frame,v)
   nav("profiles",t("Профили и обслуживание","Profiles and maintenance"),self:integratedStyles() and "profiles" or "full_backup",nil,t("Сохранение, архивы, сброс","Save, archives, reset"),nil,nil,"settings_profiles")
   if r.ui.libraryx then nav("libraryx",t("Библиотека LibraryX","LibraryX library"),"libraryx",nil,t("Каталог, папки, настройки библиотеки","Catalog, folders, library settings"),nil,nil,"library") end
   nav("updates",t("Обновление ReaderX Suite","ReaderX Suite update"),"updates",nil,t("Проверить и установить весь комплект по Wi-Fi","Check and install the complete suite over Wi-Fi"),nil,nil,"settings_sync")
-  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.18",nil,nil,"book_info")
+  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.19",nil,nil,"book_info")
  elseif route=="libraryx" and r.ui.libraryx then
   title="LibraryX"
   local lx=r.ui.libraryx
@@ -219,11 +234,123 @@ function C:page(frame,v)
   end)
   action("library_folder",t("Папка библиотеки","Library folder"),function() lx:chooseLibraryRoot() end)
   action("library_scan",t("Обновить библиотеку","Update library"),function() self:forceClose();lx:scanLibrary(false) end)
-  action("library_settings",t("Настройки библиотеки","Library settings"),function()
-   local menu={};lx:addToMainMenu(menu)
-   local entry=menu.libraryx_settings
-   if entry then v:push("external",{title="LibraryX",items=entry.sub_item_table_func() or {}}) end
-  end)
+  nav("library_settings",t("Настройки библиотеки","Library settings"),"library_settings")
+ elseif route:match("^library_") and (r.libraryx or r.ui.libraryx) then
+  local lx=r.libraryx or r.ui.libraryx
+  local S=require("libraryxsettings")
+  local function put(k,x)
+   S.set(k,x)
+   if lx.library_ui then lx.library_ui:refreshRoot() end
+  end
+  local function flag(k,ru,en,desc)
+   toggle(k,t(ru,en),S.get(k),function(x)put(k,x)end,desc)
+  end
+  local function percent(k,ru,en,lo,hi)
+   number(k,t(ru,en),S.get(k),lo,hi,5,"%",function(x)put(k,x)end)
+  end
+  local function enum(k,ru,en,vals)
+   local opts={};for _,x in ipairs(vals)do opts[#opts+1]={key=x,label=tostring(x)}end
+   choice(k,t(ru,en),S.get(k),opts,function(x)put(k,x)end)
+  end
+  local function edit(label,value,apply)
+   local dialog
+   dialog=require("ui/widget/inputdialog"):new{title=label,input=value,buttons={{
+    {text=t("Отмена","Cancel"),callback=function()UI:close(dialog)end},
+    {text=t("Сохранить","Save"),callback=function()
+     apply(dialog:getInputText());UI:close(dialog);v:refresh()
+    end},
+   }}}
+   UI:show(dialog);dialog:onShowKeyboard()
+  end
+  local function chooseFolder()
+   UI:show(require("ui/widget/pathchooser"):new{title=t("Папка библиотеки","Library folder"),
+    path=lx:getLibraryRoot() or G_reader_settings:readSetting("home_dir") or Device.home_dir or "/",
+    select_directory=true,select_file=false,show_files=false,
+    onConfirm=function(path)lx:setLibraryRoot(path);G_reader_settings:flush();v:refresh()end})
+  end
+  if route=="library_settings" then
+   title=t("Настройки библиотеки","Library settings")
+   action("library_root",t("Папка библиотеки","Library folder"),chooseFolder,lx:getLibraryRoot() or t("Не выбрана","Not selected"))
+   nav("library_list",t("Список книг","Book list"),"library_list",nil,t("Плотность, шрифт, сведения о книгах","Density, font and metadata"))
+   nav("library_details",t("Карточка книги","Book details"),"library_details",nil,t("Обложка, заголовок, описание","Cover, title and description"))
+   nav("library_navigation",t("Навигация","Navigation"),"library_navigation")
+   nav("library_index",t("Индексация","Indexing"),"library_index")
+   nav("library_language",t("Язык библиотеки","Library language"),"library_language")
+   if not self.library_only then nav("suite_updates",t("Обновление ReaderX Suite","ReaderX Suite update"),"updates")
+   else note("suite_updates",t("Обновление ReaderX Suite","ReaderX Suite update"),t("Открой книгу и раздел обновлений ReaderX.","Open a book and the ReaderX update page.")) end
+   note("library_version","LibraryX 2.0.0",t("В составе ReaderX Suite","Included in ReaderX Suite"))
+   action("library_reset",t("Сбросить настройки библиотеки","Reset library settings"),function()
+    self:confirm(t("Сбросить настройки LibraryX? Книги и индекс не удаляются.","Reset LibraryX settings? Books and index are not deleted."),function()
+     S.resetAll();if lx.library_ui then lx.library_ui:refreshRoot() end
+    end,t("Сбросить","Reset"))
+   end)
+  elseif route=="library_list" then
+   title=t("Список книг","Book list")
+   local opts={{key="auto",label=t("Автоматически","Automatic")}}
+   for n=3,10 do opts[#opts+1]={key=n,label=tostring(n)..t(" книг на экране"," books per screen")}end
+   choice("list_density",t("Плотность списка","List density"),S.get("list_density"),opts,function(x)put("list_density",x)end)
+   percent("list_font_scale","Размер текста","Text size",80,120)
+   section(t("СВЕДЕНИЯ О КНИГЕ","BOOK METADATA"))
+   flag("list_show_genres","Жанры","Genres")
+   flag("list_show_language","Язык книги","Book language")
+   flag("list_show_series_index","Номер в серии","Series index")
+   flag("list_show_file_info","Сведения о файле","File information")
+  elseif route=="library_details" then
+   title=t("Карточка книги","Book details")
+   percent("details_body_scale","Размер описания","Description size",70,130)
+   percent("details_title_scale","Размер заголовка","Title size",80,130)
+   percent("details_cover_scale","Размер обложки","Cover size",60,110)
+   section(t("СВЕДЕНИЯ О КНИГЕ","BOOK METADATA"))
+   flag("details_show_genres","Жанры","Genres")
+   flag("details_show_metadata","Метаданные","Metadata")
+   flag("details_show_path","Путь к файлу","File path")
+  elseif route=="library_navigation" then
+   title=t("Навигация библиотеки","Library navigation")
+   flag("show_alphabet","Алфавитный указатель","Alphabet index")
+   enum("first_letter_threshold","Порог группировки по первой букве","First-letter grouping threshold",{-1,512,2048,16384})
+   enum("library_page_limit","Книг на странице каталога","Catalog page limit",{50,100,250,500,1000})
+   flag("filter_list","Фильтры в списке","List filters")
+   flag("tap_read","Открывать книгу одним тапом","Tap to read")
+   flag("hide_duplicates","Скрывать дубликаты","Hide duplicates")
+   flag("cyrillic_first","Кириллица первой","Cyrillic first")
+   nav("rename_categories",t("Названия категорий","Category names"),"library_categories")
+  elseif route=="library_categories" then
+   title=t("Названия категорий","Category names")
+   local repo=require("libraryrepo").new()
+   local specs=repo:listFavoriteCollections();repo.storage:close()
+   local L=require("libraryxi18n").t
+   for _,spec in ipairs(specs)do
+    local slug,label=spec.slug,L(spec.label)
+    local current=S.get("category_names")[slug] or label
+    action("category:"..slug,label,function()
+     edit(label,current,function(x)
+      local names=S.get("category_names");names[slug]=x;put("category_names",names)
+     end)
+    end,current)
+   end
+  elseif route=="library_index" then
+   title=t("Индексация","Indexing")
+   flag("scan_on_open","Сканировать при открытии","Scan on open")
+   flag("scan_simple","Упрощённое сканирование","Simple scan")
+   flag("author_nickname","Псевдонимы авторов","Author nicknames")
+   flag("scan_aliases","Учитывать алиасы авторов","Scan author aliases")
+   action("aliases_path",t("Файл алиасов","Aliases file"),function()edit(t("Файл алиасов","Aliases file"),S.get("aliases_path"),function(x)put("aliases_path",x)end)end,S.get("aliases_path"))
+   flag("scan_hidden","Скрытые файлы","Hidden files")
+   flag("scan_nomedia","Сканировать папки .nomedia","Scan .nomedia folders")
+   action("scan_exclude",t("Исключения сканирования","Scan exclusions"),function()edit(t("Исключения сканирования","Scan exclusions"),S.get("scan_exclude"),function(x)put("scan_exclude",x)end)end,S.get("scan_exclude"))
+   section(t("ОБНОВЛЕНИЕ ИНДЕКСА","INDEX MAINTENANCE"))
+   action("scan_now",t("Обновить библиотеку","Update library"),function()self:forceClose();lx:scanLibrary(false)end)
+   action("full_rescan",t("Полное пересканирование","Full rescan"),function()
+    self:confirm(t("Выполнить полное пересканирование библиотеки?","Perform a full library rescan?"),function()self:forceClose();lx:scanLibrary(true)end)
+   end)
+  elseif route=="library_language" then
+   title=t("Язык библиотеки","Library language")
+   for _,opt in ipairs{{"system",t("Системный","System")},{"ru","Русский"},{"en","English"}}do
+    local value,label=opt[1],opt[2]
+    toggle("language:"..value,label,S.get("language")==value,function()put("language",value)end)
+   end
+   note("language_scope",t("Язык каталога","Catalog language"),t("Общие настройки Suite используют язык KOReader.","Shared Suite settings follow the KOReader language."))
+  end
  elseif route=="layout" then
   title=t("Интерфейс чтения","Reading interface")
   toggle("enabled",t("Колонтитулы ReaderX","ReaderX reading layout"),r.enabled,function(x) r.enabled=x;save("enabled",x);r:sync() end,t("В постраничном режиме FB2/EPUB и других поддерживаемых книг","In paginated supported books"))
@@ -786,7 +913,7 @@ function C:page(frame,v)
   end
  elseif route=="about" then
   title=t("О ReaderX","About ReaderX")
-  note("version","ReaderX 1.0.0-beta.18",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("version","ReaderX 1.0.0-beta.19",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
   note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
   note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
  else

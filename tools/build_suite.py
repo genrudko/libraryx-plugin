@@ -57,6 +57,25 @@ end
             action='suite_update_notice(); return' if func in funcs else 'return'
             code=code.replace(start,start+'\n    do '+action+' end',1)
         files[key]=(msg+code).encode('utf-8')
+    # All LibraryX settings entry points in the Suite use the same
+    # fullscreen ReaderX controller. Keep a fallback when ReaderX is disabled.
+    key='libraryx.koplugin/libraryxsettingsui.lua'
+    code=files[key].decode('utf-8')
+    needle='function SettingsUI.show(filemanager_menu, plugin)\n'
+    assert code.count(needle)==1
+    code=code.replace(needle,needle+"""    local lx=plugin or SettingsUI._plugin
+    local ok, controller=pcall(require,"readerxsettings")
+    if ok and lx and controller.openLibrary and controller.openLibrary(lx) then return true end
+""",1)
+    files[key]=code.encode('utf-8')
+    key='libraryx.koplugin/main.lua'
+    code=files[key].decode('utf-8')
+    needle='''        sub_item_table_func = function()
+            return SettingsUI.menu().sub_item_table
+        end,'''
+    assert code.count(needle)==1
+    code=code.replace(needle,'        callback = function() SettingsUI.show(self.ui and self.ui.menu,self) end,',1)
+    files[key]=code.encode('utf-8')
     with ZipFile(a.output,'w',ZIP_DEFLATED,compresslevel=9) as z:
         for name,data in sorted(files.items()):z.writestr(name,data)
     with ZipFile(a.output) as z:

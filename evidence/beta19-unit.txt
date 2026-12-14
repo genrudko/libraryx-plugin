@@ -1,0 +1,71 @@
+ReaderX layout: PASS
+ReaderX independent spacing: PASS
+ReaderX real chapter boundaries: PASS
+CROSSREADER_GUI_STYLE_PROFILES_PASS checks=64 cssSafe=true fb2Epub=true noPageParity=true
+CROSSREADER_NAMED_STYLE_LIBRARY_PASS checks=47 unicodeNames=true explicitOverwrite=true safeCss=true immutable=true
+CROSSREADER_QUICK_MENU_MODEL_PASS checks=56 configurableRows=true bounded=true safeActions=true persistenceSchema=1
+CROSSREADER_TAP_ZONES_PASS focused_checks=112 originalAlReader3x3=true presetSaved=true modalGuard=true
+ReaderX custom zone sizes PASS, total checks=185
+ReaderX customizable model, v2 migration, row edits, geometry and icon assets PASS
+ReaderX sync observer: callbacks, current-book isolation, aliases, queue, multi-server, timeout, restore PASS
+ReaderX beta9 periodic and energy control PASS checks=48
+PASS independent footer ruler/status tap/hold, bounds, defaults and persisted assignments
+PASS Android helper quiet push/pull, manual settings fallback, resume, timeout, cancellation
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+CROSSREADER_SETTINGS_CAPSULE_PASS checks=23 offlinePortable=true validatedNames=true noDeviceSecrets=true noFontFiles=true noPageParity=true
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+CROSSREADER_SETTINGS_CAPSULE_FS_PASS checks=18 privateMode0700_0600=true readonlyIntegrity=true symlinkSafe=true
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+CROSSREADER_PORTABLE_STYLES_GUI_PASS checks=38 namedConflictExplicit=true backupBeforeReplace=true globalPreviewOnly=true shortTapGridVerified=true noDeviceSecrets=true
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+12/14/26-19:13:07 WARN  ReaderX archive export failed: ...plugin/readerx.koplugin/styles/settings_capsule_file.lua:53: invalid settings directory
+PASS relative settings, absolute readback, export UI, unique names, checksum, traversal, diagnostic, FAT=false
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+PASS full backup verified manifest, settings, fonts, three plugins, WAL, excludes cache/shm, staged recovery, safety archive, corruption refusal
+PASS unsafe paths, case collisions and out-of-scope plugins rejected before extraction
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+PASS synthetic POSIX permissions after successful chmod: portable archive still created and verified
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+PASS grouped chapter policy validates, serializes and survives CRPREF1 round trip
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+PASS interrupted directory swap rolls back all three modules
+PASS verified full bundle install, rollback, redo, settings unchanged
+PASS archive traversal, out-of-scope modules, case collisions, incomplete bundle rejected

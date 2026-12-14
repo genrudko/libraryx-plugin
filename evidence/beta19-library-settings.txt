@@ -1,0 +1,3 @@
+PASS complete LibraryX settings in unified ReaderX routes; persisted switches and density
+PASS library standalone settings entry uses shared view
+PASS no-book library controller; back returns to host

@@ -1,0 +1,39 @@
+GEOM 600 800 33 16 0 776 797
+ORDER 45 hold_top_left_corner hold
+ORDER 46 hold_top_right_corner hold
+ORDER 47 readerx_footer_hold hold
+ORDER 48 hold_bottom_right_corner hold
+ORDER 49 hold_bottom_left_corner hold
+ORDER 50 readerfooter_hold hold
+ORDER 51 readerhighlight_hold hold
+ORDER 83 readerx_footer_hold_release hold_release
+ORDER 84 readerhighlight_hold_release hold_release
+ORDER 85 readerx_footer_hold_pan hold_pan
+ORDER 86 readerhighlight_hold_pan hold_pan
+PASS off icon after actual radio off
+PASS connected icon despite stale native cache
+READY
+GESTURE touch 300 776
+GESTURE hold 300 776
+FOOTER hold 776
+GESTURE hold_release 300 776
+LIGHT
+GESTURE touch 300 790
+GESTURE hold 300 790
+FOOTER hold 790
+GESTURE hold_release 300 790
+LIGHT
+GESTURE touch 550 790
+GESTURE hold 550 790
+FOOTER hold 790
+GESTURE hold_release 550 790
+LIGHT
+GESTURE touch 50 776
+GESTURE hold 50 776
+FOOTER hold 776
+GESTURE hold_release 50 776
+LIGHT
+GESTURE touch 300 400
+GESTURE hold 300 400
+FOOTER hold 400
+GESTURE hold_release 300 400

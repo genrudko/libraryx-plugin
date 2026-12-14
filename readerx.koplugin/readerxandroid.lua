@@ -116,10 +116,12 @@ local function nativeSetWifi(enabled)
     end)
 end
 function M.wifiEnabled()
-    local state=nativeWifiEnabled()
-    if state~=nil then return state end
+    -- The ordinary KOReader APK can lack ACCESS_WIFI_STATE; Android
+    -- implementations may return false rather than throw. Prefer the
+    -- authorized provider's actual radio state when it is available.
     local h=helper("state")
     if h and h.authorized and h.state_known then return h.enabled end
+    return nativeWifiEnabled()
 end
 function M.setWifi(enabled)
     if nativeSetWifi(enabled)==true then return true end

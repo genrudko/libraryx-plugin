@@ -166,6 +166,19 @@ function R:statusIcon(key,name,g)
 end
 function R:wifiState()
     if not self.show_wifi or not Device:hasWifiToggle() then return nil end
+    if self.android_bridge then
+        -- Native NetworkMgr caches its own actions, not the helper's
+        -- independent radio transitions. Never use that cache to draw
+        -- Android's Wi-Fi icon when actual OS state is available.
+        local bridge=self.android_bridge.bridgeStatus()
+        if bridge and bridge.authorized and bridge.state_known then
+            if not bridge.enabled then return "wifi_off" end
+            return self.android_bridge.wifiConnected() and "wifi_on" or "wifi_wait"
+        end
+        if self.android_bridge.wifiConnected() then return "wifi_on" end
+        local enabled=self.android_bridge.wifiEnabled()
+        if enabled~=nil then return enabled and "wifi_wait" or "wifi_off" end
+    end
     if not Network:getWifiState() then return "wifi_off" end
     return Network:getConnectionState() and "wifi_on" or "wifi_wait"
 end
@@ -368,13 +381,13 @@ function R:activate()
                 overrides={"readerfooter_tap","tap_forward","tap_backward","readerconfigmenu_tap","readerconfigmenu_ext_tap"},
                 handler=function(ges) if me.active then return f:TapFooter(ges) end return false end},
             {id="readerx_footer_hold",ges="hold",screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=1},
-                overrides={"readerfooter_hold","readerhighlight_hold"},
+                overrides={"readerfooter_hold","readerhighlight_hold","hold_bottom_left_corner","hold_bottom_right_corner"},
                 handler=function(ges) if me.active then return f:onHoldFooter(ges) end return false end},
             {id="readerx_footer_hold_pan",ges="hold_pan",screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=1},
                 overrides={"readerhighlight_hold_pan"},handler=function() return me.active and me.footer_hold_consumed==true end},
             {id="readerx_footer_hold_release",ges="hold_release",screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=1},
                 overrides={"readerhighlight_hold_release"},handler=function()
-                    local used=me.footer_hold_consumed;me.footer_hold_consumed=false;return me.active and used==true
+                    return me:finishFooterHold()
                 end},
         })
         self.panel_zones_registered=true
@@ -385,7 +398,8 @@ function R:activate()
 end
 function R:deactivate(reflow)
     if not self.active then return end
-    self.active=false;self.footer_hold_consumed=false
+    self.active=false;self.footer_hold_consumed=false;self.footer_hold_light=nil
+    self:stopAndroidWifiWatch()
     if self.clock_job then UI:unschedule(self.clock_job) end
     local v,d=self.view,self.ui and self.ui.document
     self:restorePatches()
@@ -485,6 +499,8 @@ function R:onTocReset() self.chapter_data=nil;self.chapter_marker_cache=nil end
 function R:onDocumentRerendered() self.chapter_data=nil;self.chapter_marker_cache=nil end
 function R:onSuspend()
     self.suspended=true
+    self.footer_hold_consumed=false;self.footer_hold_light=nil
+    self:stopAndroidWifiWatch()
     local a=self.sync_control.android_session
     if not (a and a.phase=="connect") then self.sync_control:stop("suspend")
     else
@@ -496,7 +512,7 @@ end
 function R:onResume()
     self.suspended=false
     self.sync_control:arm()
-    if self.android_bridge then self.sync_control:resumeAndroid() end
+    if self.android_bridge then self.sync_control:resumeAndroid();self:watchAndroidWifi() end
     if Device:hasWifiToggle() then pcall(Network.queryNetworkState,Network) end
     if self.active and not Device.screen_saver_mode then self:refresh(false);self:scheduleClock() end
 end
@@ -522,17 +538,35 @@ function R:showLightDialog()
     if Device:hasFrontlight() then self.ui:handleEvent(Event:new("ShowFlDialog"));return true end
     return false
 end
+-- Bounded monitoring after a manual or energy-saving radio transition.
+-- Android may take considerably longer than three seconds to associate.
+-- No permanent polling, no radio wake, no synthetic network events.
+function R:stopAndroidWifiWatch()
+    if self.android_wifi_watch then UI:unschedule(self.android_wifi_watch);self.android_wifi_watch=nil end
+end
+function R:watchAndroidWifi()
+    if not self.android_bridge or self.closed or self.suspended then return end
+    self:stopAndroidWifiWatch()
+    local delays={.25,.75,1,2,4,8,12}
+    local i=0
+    local function step()
+        if self.closed or self.suspended or not self.active then self:stopAndroidWifiWatch();return end
+        pcall(Network.queryNetworkState,Network)
+        self:statusRefresh()
+        i=i+1
+        if delays[i] then UI:scheduleIn(delays[i],step) else self.android_wifi_watch=nil end
+    end
+    self.android_wifi_watch=step
+    step()
+end
 function R:toggleWifi()
     if self.android_bridge then
         local state=self.android_bridge.wifiEnabled()
         if state==nil then state=self.android_bridge.wifiConnected() end
         local desired=not state
         if not self.android_bridge.setWifi(desired) then self.android_bridge.openWifi()
-        else
-            for _,delay in ipairs{1,3} do UI:scheduleIn(delay,function()
-                if not self.closed then pcall(Network.queryNetworkState,Network);self:statusRefresh() end
-            end) end
         end
+        self:watchAndroidWifi()
         return true
     end
     self.ui:handleEvent(Event:new("ToggleWifi"));return true
@@ -544,19 +578,35 @@ end
 function R:footerGesture(gesture,ges)
     local F=require("readerxfooteractions")
     local g=self:geometry();local p=ges and ges.pos
-    if gesture=="tap" then self.footer_hold_consumed=false end
+    if gesture=="tap" then self.footer_hold_consumed=false;self.footer_hold_light=nil end
+    if gesture=="hold" then self.footer_hold_light=nil end
     local action=F.resolve(self.footer_actions,gesture,g,p)
     if not action then if gesture=="hold" then self.footer_hold_consumed=false end;return false end
     if gesture=="hold" then self.footer_hold_consumed=true end
     if action=="progress" then
         local ratio=Layout.progress((p.x-g.margin)/(g.w-2*g.margin))
         self.ui:handleEvent(Event:new("GotoPercent",ratio*100))
-    elseif action=="light" then self:showLightDialog()
+    elseif action=="light" then
+        if gesture=="hold" and self.android_bridge then
+            -- Do not let the finger-up land on the newly opened system
+            -- window. Capture the hold now and invoke after hold_release.
+            self.footer_hold_light=true
+        else self:showLightDialog() end
     elseif action=="quick" then if self.zones then self.zones:_dispatch("quick_panel",p) end
     elseif action=="menu" then self.ui.menu:onPressMenu()
     elseif action=="settings" then self:openSettings("footer_actions")
     elseif action=="skim" then self.ui:handleEvent(Event:new("ShowSkimtoDialog"))
     end
+    return true
+end
+function R:finishFooterHold()
+    local used=self.footer_hold_consumed
+    local light=self.footer_hold_light
+    self.footer_hold_consumed=false;self.footer_hold_light=nil
+    if not self.active or not used then return false end
+    if light then UI:nextTick(function()
+        if self.active and not self.closed and not self.suspended then self:showLightDialog() end
+    end) end
     return true
 end
 function R:setSpacing(key,value)
