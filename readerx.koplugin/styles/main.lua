@@ -119,21 +119,22 @@ function Plugin:_install()
         local original=owner.original_getter(target)
         local extra=owner.active_css
         if type(extra)~='string' or extra=='' then return original end
-        return (original or '')..'\n'..extra
+        return (owner.active_break_css or '')..'\n'..(original or '')..'\n'..extra
     end
     self.installed_getter=wrapper
     st.getCssText=wrapper
     return true
 end
 function Plugin:_set_live(profile)
-    local css
+    local css,break_css
     if profile then
         local reason
-        css,reason=self.styles.css(profile,self.format)
+        css,reason=self.styles.css(profile,self.format,true)
         if not css then return false,reason end
+        break_css=self.styles.breakCSS(profile,self.format)
     end
     if not self:_install() then return false,'CREEngine stylesheet unavailable' end
-    local old=self.active_css
+    local old,old_break=self.active_css,self.active_break_css
     local xp
     local doc=self.ui.document
     if type(doc.getXPointer)=='function' then
@@ -141,6 +142,7 @@ function Plugin:_set_live(profile)
         if ok and type(current)=='string' and current~='' then xp=current end
     end
     self.active_css=css
+    self.active_break_css=break_css
     -- ReaderTypeset will call the wrapped getCssText(), preserving
     -- original KOReader global and book-specific style tweaks.
     local ok,reason=pcall(function()
@@ -148,6 +150,7 @@ function Plugin:_set_live(profile)
     end)
     if not ok then
         self.active_css=old
+        self.active_break_css=old_break
         pcall(function()self.ui:handleEvent(Event:new('ApplyStyleSheet'))end)
         return false,'could not apply generated stylesheet'
     end
@@ -649,5 +652,6 @@ function Plugin:onCloseDocument()
     self.original_raw_getter=nil
     self.installed_getter=nil
     self.active_css=nil
+    self.active_break_css=nil
 end
 return Plugin

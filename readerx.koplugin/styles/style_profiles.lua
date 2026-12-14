@@ -170,11 +170,6 @@ local function props(t,which)
         out[#out+1]='font-style: '..(t.italic and 'italic' or 'normal')..';'
         out[#out+1]='margin-top: '..css_num(t.before)..'em;'
         out[#out+1]='margin-bottom: '..css_num(t.after)..'em;'
-        -- CREngine's bundled fb2.css and html5.css already use
-        -- page-break-before. Only add this rule after explicit user choice.
-        if which=='heading' and t.page_start then
-            out[#out+1]='page-break-before: '..(t.page_start=='grouped' and 'always' or t.page_start)..';'
-        end
         if t.left then
             out[#out+1]='margin-left: '..css_num(t.left)..'%;'
             out[#out+1]='margin-right: '..css_num(t.right)..'%;'
@@ -186,7 +181,33 @@ end
 local function rule(selector,text)
     return selector..' { '..text..' }\n'
 end
-function Styles.css(profile,format)
+-- CREngine can retain an earlier important declaration even when a
+-- later selector is more specific. Put explicit pagination rules before
+-- native tweaks, with exceptions before the general heading rule.
+function Styles.breakCSS(profile,format)
+    local mode=profile.heading.page_start
+    if not mode then return '' end
+    local out={}
+    local value=mode=='auto' and 'auto' or 'always'
+    if format=='fb2' then
+        local main='body:not([name="notes"]):not([name="comments"]) '
+        if mode=='grouped' then
+            for _,selector in ipairs{'section > title + section > title',
+                'section > title + epigraph + section > title',
+                'section > title + title'} do
+                out[#out+1]=rule(main..selector,'page-break-before: auto !important;')
+            end
+        end
+        out[#out+1]=rule(main..'section > title','page-break-before: '..value..' !important;')
+    elseif format=='epub' then
+        if mode=='grouped' then
+            out[#out+1]=rule('h1 + h1, h1 + h2, h2 + h1, h2 + h2','page-break-before: auto !important;')
+        end
+        out[#out+1]=rule('h1, h2','page-break-before: '..value..' !important;')
+    end
+    return table.concat(out)
+end
+function Styles.css(profile,format,omit_breaks)
     local ok,err=Styles.validate(profile)
     if not ok then return nil,err end
     if format~='fb2' and format~='epub' then return nil,'unsupported format' end
@@ -199,11 +220,6 @@ function Styles.css(profile,format)
         local main='body:not([name="notes"]):not([name="comments"]) '
         out[#out+1]=rule(main..'section > p',para)
         out[#out+1]=rule(main..'section > title',props(profile.heading,'heading'))
-        if profile.heading.page_start=='grouped' then
-            out[#out+1]=rule(main..'section > title + section > title', 'page-break-before: auto;')
-            out[#out+1]=rule(main..'section > title + epigraph + section > title', 'page-break-before: auto;')
-            out[#out+1]=rule(main..'section > title + title', 'page-break-before: auto;')
-        end
         out[#out+1]=rule(main..'section > title p','text-indent: 0; text-align: '..profile.heading.align..';')
         out[#out+1]=rule(main..'section > subtitle',props(profile.subtitle,'subtitle'))
         out[#out+1]=rule(main..'section > subtitle p','text-indent: 0; text-align: '..profile.subtitle.align..';')
@@ -219,9 +235,6 @@ function Styles.css(profile,format)
         out[#out+1]=rule('h1',props(profile.heading,'heading'))
         out[#out+1]=rule('h2',props(profile.heading,'heading'))
         out[#out+1]=rule('h3, h4, h5, h6',props(profile.subtitle,'subtitle'))
-        if profile.heading.page_start=='grouped' then
-            out[#out+1]=rule('h1 + h1, h1 + h2, h2 + h1, h2 + h2', 'page-break-before: auto;')
-        end
         local selectors=Styles.EPUB_EPIGRAPH_MODES[Styles.epubMode(profile)]
         local inner,signature={},{}
         for _,selector in ipairs(selectors) do
@@ -234,7 +247,7 @@ function Styles.css(profile,format)
             'text-indent: 0; text-align: '..profile.epigraph.align..';')
         out[#out+1]=rule(table.concat(signature,', '),props(profile.author,'author'))
     end
-    local result=table.concat(out)
+    local result=(omit_breaks and '' or Styles.breakCSS(profile,format))..table.concat(out)
     if #result>4096 then return nil,'generated stylesheet too large' end
     return result
 end

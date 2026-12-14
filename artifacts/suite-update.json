@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "version": "1.0.0-beta.17",
-  "file": "ReaderX-Suite-beta.17.zip",
-  "size": 863520,
-  "sha256": "fe415c0e505a357ed73c55bce8aab5b0b32ad4efa474235449b00674dd0ba715",
-  "notes": "Исправлено отсутствие CA bundle на Android: сертификаты включены в ReaderX, HTTPS проверяется независимо от сборки KOReader. Все исправления beta.16 включены."
+  "version": "1.0.0-beta.18",
+  "file": "ReaderX-Suite-beta.18.zip",
+  "size": 863834,
+  "sha256": "f1fb7adfa52ebf9e4ab37557037fdfc220e00b8baafbcb515ac8099ac29b23b6",
+  "notes": "Исправлен приоритет разрывов страниц: том и первая глава вместе даже при конфликтующих CSS-правках KOReader. Сохранены предыдущие исправления."
 }

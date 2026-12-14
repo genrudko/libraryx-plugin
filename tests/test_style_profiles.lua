@@ -89,7 +89,7 @@ eq(chapter.heading.page_start,nil,'setter does not mutate caller')
 local fb_forced=assert(S.css(forced,'fb2'))
 eq(fb_forced:find('section > title {',1,true)~=nil,true,
  'main FB2 section title targeted')
-eq(fb_forced:find('page-break-before: always;',1,true)~=nil,true,
+eq(fb_forced:find('page-break-before: always !important;',1,true)~=nil,true,
  'CREngine supported forced new page CSS')
 eq(fb_forced:find('section > epigraph {',1,true)~=nil,true,
  'epigraph style unaffected by chapter control')
@@ -98,11 +98,11 @@ eq(eb_forced:find('h1 { font-size: 140%;',1,true)~=nil,true,
  'EPUB h1 rules are emitted')
 eq(eb_forced:find('h2 { font-size: 140%;',1,true)~=nil,true,
  'EPUB h2 chapter rules are emitted')
-eq(eb_forced:find('page-break-before: always;',1,true)~=nil,true,
+eq(eb_forced:find('page-break-before: always !important;',1,true)~=nil,true,
  'EPUB chapter page start supported')
 local noforce=assert(S.set(forced,'heading','page_start','auto'))
 eq(noforce.heading.page_start,'auto','disable forced new page')
-eq(S.css(noforce,'fb2'):find('page-break-before: auto;',1,true)~=nil,
+eq(S.css(noforce,'fb2'):find('page-break-before: auto !important;',1,true)~=nil,
  true,'native FB2 always can be overridden when explicitly requested')
 local inherited=assert(S.set(noforce,'heading','page_start','inherit'))
 eq(inherited.heading.page_start,nil,'return to inherited behavior')

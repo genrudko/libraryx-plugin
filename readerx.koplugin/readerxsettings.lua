@@ -210,7 +210,7 @@ function C:page(frame,v)
   nav("profiles",t("Профили и обслуживание","Profiles and maintenance"),self:integratedStyles() and "profiles" or "full_backup",nil,t("Сохранение, архивы, сброс","Save, archives, reset"),nil,nil,"settings_profiles")
   if r.ui.libraryx then nav("libraryx",t("Библиотека LibraryX","LibraryX library"),"libraryx",nil,t("Каталог, папки, настройки библиотеки","Catalog, folders, library settings"),nil,nil,"library") end
   nav("updates",t("Обновление ReaderX Suite","ReaderX Suite update"),"updates",nil,t("Проверить и установить весь комплект по Wi-Fi","Check and install the complete suite over Wi-Fi"),nil,nil,"settings_sync")
-  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.17",nil,nil,"book_info")
+  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.18",nil,nil,"book_info")
  elseif route=="libraryx" and r.ui.libraryx then
   title="LibraryX"
   local lx=r.ui.libraryx
@@ -786,7 +786,7 @@ function C:page(frame,v)
   end
  elseif route=="about" then
   title=t("О ReaderX","About ReaderX")
-  note("version","ReaderX 1.0.0-beta.17",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("version","ReaderX 1.0.0-beta.18",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
   note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
   note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
  else

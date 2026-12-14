@@ -1,5 +1,5 @@
-ReaderX Suite beta.17
-ReaderX 1.0.0-beta.17 + LibraryX 2.0.0 + Deluxe-Sync 0.2.0.7 (ru)
+ReaderX Suite beta.18
+ReaderX 1.0.0-beta.18 + LibraryX 2.0.0 + Deluxe-Sync 0.2.0.7 (ru)
 Закройте KOReader. Распакуйте три каталога в koreader/plugins/.
 Замените только эти три каталога; не удаляйте настройки, книги и .sdr.
 Настройки ReaderX: Инструменты → Настройки ReaderX.
@@ -25,3 +25,5 @@ KOReader. Помощник необязателен, не требует root и
 Если старый обновлятор не находит CA certificates, скачайте ZIP браузером
 и распакуйте в koreader/plugins при закрытом KOReader. Beta.17 уже содержит
 собственное хранилище CA и не зависит от data/ca-bundle.crt.
+Beta.18: приоритет разрывов страниц над конфликтующими стилями KOReader.
+Сохранённый режим группировки продолжает действовать; повторная настройка не нужна.
