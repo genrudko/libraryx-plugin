@@ -255,13 +255,13 @@ function M.list(roots)
     for e in lfs.dir(folder) do if e:match("^koreader%-%d+%-%d+%-%x+%.zip$") and mode(folder.."/"..e)=="file" then result[#result+1]=e end end
     table.sort(result,function(a,b)return a>b end);return result
 end
-function M.prepare(roots,name)
+function M.prepare(roots,name,portable)
     assert(type(name)=="string" and name:match("^koreader%-%d+%-%d+%-%x+%.zip$"),"invalid backup filename")
     local folder=M.folder(roots)
     local stage=folder.."/restore-"..unique();assert(not mode(stage));mkdir(stage)
     local ok,manifest=pcall(M.inspect,folder.."/"..name,stage)
     if not ok then removeTree(stage);error(manifest,0) end
-    return {roots=roots,stage=stage,manifest=manifest}
+    return {roots=roots,stage=stage,manifest=manifest,portable=portable==true}
 end
 function M.discard(plan) removeTree(plan.stage) end
 -- Run only after Device:exit() saved settings. Per-file replacement,
@@ -274,14 +274,53 @@ function M.apply(plan)
         return assert(roots[scope],"missing restore root: "..scope).."/"..rel
     end
     local ok,err=xpcall(function()
+        local files={}
+        local identity,local_identity
+        if plan.portable then
+            identity=require("readerxrestoreidentity")
+            local_identity={}
+        end
+        local function readLocal(kind)
+            if local_identity[kind] then return local_identity[kind] end
+            local path=roots.data..(kind=="reader" and "/settings.reader.lua" or "/settings/deluxe-sync/settings.lua")
+            local existed=false
+            for _,p in ipairs{path,path..".old"} do
+                guard(p)
+                local m=mode(p)
+                if m then
+                    assert(m=="file","local identity settings not a regular file")
+                    existed=true
+                    local good,data=pcall(identity.read,p)
+                    if good then local_identity[kind]=data;return data end
+                end
+            end
+            assert(not existed,"cannot read receiving device identity; portable restore refused")
+            local_identity[kind]={};return local_identity[kind]
+        end
+        -- Verify all archived bytes before even reading the staged settings.
+        -- For a portable transfer, queue and installed Suite code stay local.
         for _,f in ipairs(plan.manifest.files) do
-            local dest=target(f);guard(dest)
-            assert(not targets[dest],"duplicate restore destination")
-            targets[dest]=true
-            local m=mode(dest);assert(not m or m=="file","restore target not regular file")
             local hash,size=digest(stage.."/"..f.name);assert(hash==f.sha256 and size==f.size,"staged data changed")
         end
         for _,f in ipairs(plan.manifest.files) do
+            local kind=identity and identity.kind(f.name)
+            local code=plan.portable and f.name:lower():match("^[a-z]+/plugins/")
+            if kind~="queue" and not code then
+                local dest=target(f);guard(dest)
+                assert(not targets[dest],"duplicate restore destination")
+                targets[dest]=true
+                local m=mode(dest);assert(not m or m=="file","restore target not regular file")
+                local entry=f
+                if kind then
+                    local data=identity.merge(kind,identity.read(stage.."/"..f.name),readLocal(kind))
+                    local bytes=identity.encode(data)
+                    assert(#bytes<=ONE,"portable settings exceed limit")
+                    entry={name=f.name,size=#bytes,sha256=sha.sha256(bytes),executable=f.executable,replacement=bytes}
+                end
+                files[#files+1]=entry
+            end
+        end
+        for _,f in ipairs(files) do
             local dest=target(f)
             if dest:match("%.sqlite3$") or dest:match("%.sqlite$") or dest:match("%.db$") then
                 for _,suffix in ipairs{"-wal","-shm","-journal"} do
@@ -301,19 +340,21 @@ function M.apply(plan)
             local rec={dest=dest,old=old};applied[#applied+1]=rec
             assert(os.rename(dest,old));rec.saved=true
         end
-        for _,f in ipairs(plan.manifest.files) do
+        for _,f in ipairs(files) do
             local dest=target(f);mkdir(parent(dest))
             local old=dest..".readerx-old-"..stage:match("([^/]+)$")
             local new=old..".new"
             assert(not mode(old) and not mode(new),"restore staging collision")
             local rec={dest=dest,old=old,new=new};applied[#applied+1]=rec
-            local input=assert(io.open(stage.."/"..f.name,"rb"))
+            local input=not f.replacement and assert(io.open(stage.."/"..f.name,"rb")) or nil
             local output=assert(io.open(new,"wb"))
             local good,why=pcall(function()
-                while true do local b=input:read(65536);if not b then break end;assert(output:write(b)) end
+                if f.replacement then assert(output:write(f.replacement))
+                else while true do local b=input:read(65536);if not b then break end;assert(output:write(b)) end end
                 assert(output:flush())
             end)
-            input:close();local closed=output:close();assert(good and closed,why)
+            if input then input:close() end
+            local closed=output:close();assert(good and closed,why)
             pcall(ffi.C.chmod,new,f.executable and 448 or 384)
             local hash,size=digest(new);assert(hash==f.sha256 and size==f.size,"restore copy mismatch")
             local fd=ffi.C.open(new,ffi.C.O_RDONLY);assert(fd>=0)

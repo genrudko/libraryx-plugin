@@ -76,6 +76,8 @@ end
     assert code.count(needle)==1
     code=code.replace(needle,'        callback = function() SettingsUI.show(self.ui and self.ui.menu,self) end,',1)
     files[key]=code.encode('utf-8')
+    from patch_deluxe_device import patch
+    patch(files,ROOT)
     with ZipFile(a.output,'w',ZIP_DEFLATED,compresslevel=9) as z:
         for name,data in sorted(files.items()):z.writestr(name,data)
     with ZipFile(a.output) as z:

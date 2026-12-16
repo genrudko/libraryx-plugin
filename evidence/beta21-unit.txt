@@ -1,0 +1,134 @@
+=== tests/test_android_energy.lua ===
+PASS Android helper quiet push/pull, manual settings fallback, resume, timeout, cancellation
+=== tests/test_archive_kindle_fs.lua ===
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+12/16/26-19:57:43 WARN  ReaderX archive export failed: ...plugin/readerx.koplugin/styles/settings_capsule_file.lua:53: invalid settings directory
+PASS relative settings, absolute readback, export UI, unique names, checksum, traversal, diagnostic, FAT=false
+=== tests/test_archive_synthetic_modes.lua ===
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+PASS synthetic POSIX permissions after successful chmod: portable archive still created and verified
+=== tests/test_device_name.lua ===
+PASS local UTF-8 device names, model fallback, trim/reset, bounds/control validation, ID unchanged
+PASS explicit random Deluxe ID repair, verification failure rollback, native ID not changed
+=== tests/test_fb2_identity.lua ===
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.findlib: utf8proc [3]
+ffi.load: libs/libutf8proc.so.3
+Archive.Reader:open failed:	Unrecognized archive format
+PASS exact KOReader partial MD5 across four single FB2 ZIPs, rejected multiple entries and corrupt archive
+12/16/26-19:57:43 WARN  ReaderX rejected invalid FB2 XPointer invalid
+PASS opt-in, legacy alias, valid exact XPointer, invalid XPointer blocked, native checksum untouched
+=== tests/test_footer_actions.lua ===
+PASS independent footer ruler/status tap/hold, bounds, defaults and persisted assignments
+=== tests/test_full_backup.lua ===
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+PASS full backup verified manifest, settings, fonts, three plugins, WAL, excludes cache/shm, staged recovery, safety archive, corruption refusal
+PASS unsafe paths, case collisions and out-of-scope plugins rejected before extraction
+=== tests/test_grouped_chapters.lua ===
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+PASS grouped chapter policy validates, serializes and survives CRPREF1 round trip
+=== tests/test_layout.lua ===
+ReaderX layout: PASS
+ReaderX independent spacing: PASS
+ReaderX real chapter boundaries: PASS
+=== tests/test_named_style_library.lua ===
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+CROSSREADER_NAMED_STYLE_LIBRARY_PASS checks=47 unicodeNames=true explicitOverwrite=true safeCss=true immutable=true
+=== tests/test_onyx_rotation.lua ===
+PASS Onyx target 0/180 and 270/90, one retry, confirmed success, timeout and restore, cancellation
+=== tests/test_portable_device_backup.lua ===
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+PASS literal settings parser roundtrip and nonliteral rejection; no evaluation of archived code
+PASS portable transfer preserves local names/IDs incl .old, queue, installed plugins; imports account and settings
+PASS exact recovery restores archive identity/queue/code
+PASS new device does not import identity or source outgoing queue
+PASS local identity fallback and refusal if unrecoverable
+PASS portable restore rejects executable settings without side effects
+=== tests/test_portable_style_ui.lua ===
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+CROSSREADER_PORTABLE_STYLES_GUI_PASS checks=38 namedConflictExplicit=true backupBeforeReplace=true globalPreviewOnly=true shortTapGridVerified=true noDeviceSecrets=true
+=== tests/test_quick_menu.lua ===
+CROSSREADER_QUICK_MENU_MODEL_PASS checks=56 configurableRows=true bounded=true safeActions=true persistenceSchema=1
+=== tests/test_quick_panel.lua ===
+ReaderX customizable model, v2 migration, row edits, geometry and icon assets PASS
+=== tests/test_settings_capsule.lua ===
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+CROSSREADER_SETTINGS_CAPSULE_PASS checks=23 offlinePortable=true validatedNames=true noDeviceSecrets=true noFontFiles=true noPageParity=true
+=== tests/test_settings_capsule_file.lua ===
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+CROSSREADER_SETTINGS_CAPSULE_FS_PASS checks=18 privateMode0700_0600=true readonlyIntegrity=true symlinkSafe=true
+=== tests/test_style_profiles.lua ===
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+CROSSREADER_GUI_STYLE_PROFILES_PASS checks=64 cssSafe=true fb2Epub=true noPageParity=true
+=== tests/test_suite_updater.lua ===
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+PASS interrupted directory swap rolls back all three modules
+PASS verified full bundle install, rollback, redo, settings unchanged
+PASS archive traversal, out-of-scope modules, case collisions, incomplete bundle rejected
+=== tests/test_sync_bridge.lua ===
+ReaderX sync observer: callbacks, current-book isolation, aliases, queue, multi-server, timeout, restore PASS
+=== tests/test_sync_control.lua ===
+ReaderX beta9 periodic and energy control PASS checks=48
+=== tests/test_tap_zones.lua ===
+CROSSREADER_TAP_ZONES_PASS focused_checks=112 originalAlReader3x3=true presetSaved=true modalGuard=true
+ReaderX custom zone sizes PASS, total checks=185

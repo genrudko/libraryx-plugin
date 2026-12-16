@@ -1,0 +1,63 @@
+quiet_sync_qa 600 x 800
+PASS quiet mode persisted
+PASS periodic connection uses native restore not scanning dialog
+PASS real HTTP confirmed before quiet radio off; no UI show
+PASS unchanged does not wake radio
+PASS existing Wi-Fi stays on
+PASS leave-on success keeps radio
+PASS quiet HTTP failure restores radio; footer only
+PASS zero interval stops scheduling
+PASS TOTAL 8
+manual_energy_qa 600 x 800
+PASS quiet manual push works with automatic sync off and interval zero
+PASS quiet manual pull preserves prompt strategy without popup
+PASS explicit review opens native pull card
+PASS quiet pull applies through native silent strategy
+PASS failed quiet pull returns error indicator, no modal
+PASS empty remote result no navigation or popup
+PASS ordinary pull shows native result card and turns Wi-Fi off
+PASS ordinary manual push retains prior notification
+PASS already online quiet button still turns Wi-Fi off after success
+PASS manual mode and periodic Wi-Fi policy independent
+PASS TOTAL 10
+settings_center_qa 600 x 800
+PASS native entry opens one full-screen settings surface
+PASS sync setting apply, cancel and outside return to exact parent
+PASS Wi-Fi policy and native auto-sync save without leaving section
+PASS Deluxe-Sync conflict strategy and external server return
+PASS layout scale and switches remain in place
+PASS page preview returns to same settings without turning page
+PASS native font and four text margins use same surface
+PASS all semantic style controls and scoped draft application
+PASS unsaved style exit is explicit and cancellation preserves exact editor
+PASS zone diagram assignment returns directly to originating diagram
+PASS asymmetric zone dimensions apply and outside cancel remain in same page
+PASS quick editor categories cover every supported action exactly once
+PASS row editing returns to row and preserves page; move across rows
+PASS quick appearance, actual panel preview and preserved layout
+PASS named profiles saved through native input, list returns to same screen
+PASS archive creation and review preserve navigation; destructive reset cancel
+PASS page navigation retains selected list location after returning
+PASS exit and direct shortcut preserve settings, no stray modal
+PASS TOTAL 18
+settings_center_qa 1236 x 1648
+PASS native entry opens one full-screen settings surface
+PASS sync setting apply, cancel and outside return to exact parent
+PASS Wi-Fi policy and native auto-sync save without leaving section
+PASS Deluxe-Sync conflict strategy and external server return
+PASS layout scale and switches remain in place
+PASS page preview returns to same settings without turning page
+PASS native font and four text margins use same surface
+PASS all semantic style controls and scoped draft application
+PASS unsaved style exit is explicit and cancellation preserves exact editor
+PASS zone diagram assignment returns directly to originating diagram
+PASS asymmetric zone dimensions apply and outside cancel remain in same page
+PASS quick editor categories cover every supported action exactly once
+PASS row editing returns to row and preserves page; move across rows
+PASS quick appearance, actual panel preview and preserved layout
+PASS named profiles saved through native input, list returns to same screen
+PASS archive creation and review preserve navigation; destructive reset cancel
+PASS page navigation retains selected list location after returning
+PASS exit and direct shortcut preserve settings, no stray modal
+PASS TOTAL 18
+PASS 7 real periodic/manual energy HTTP payloads carry configured name and ID

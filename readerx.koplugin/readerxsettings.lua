@@ -225,7 +225,7 @@ function C:page(frame,v)
   nav("profiles",t("Профили и обслуживание","Profiles and maintenance"),self:integratedStyles() and "profiles" or "full_backup",nil,t("Сохранение, архивы, сброс","Save, archives, reset"),nil,nil,"settings_profiles")
   if r.ui.libraryx then nav("libraryx",t("Библиотека LibraryX","LibraryX library"),"libraryx",nil,t("Каталог, папки, настройки библиотеки","Catalog, folders, library settings"),nil,nil,"library") end
   nav("updates",t("Обновление ReaderX Suite","ReaderX Suite update"),"updates",nil,t("Проверить и установить весь комплект по Wi-Fi","Check and install the complete suite over Wi-Fi"),nil,nil,"settings_sync")
-  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.20",nil,nil,"book_info")
+  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.21",nil,nil,"book_info")
  elseif route=="libraryx" and r.ui.libraryx then
   title="LibraryX"
   local lx=r.ui.libraryx
@@ -617,6 +617,26 @@ function C:page(frame,v)
  elseif route=="sync" then
   title=t("Синхронизация","Synchronization")
   local p=Sync.find(r.ui)
+  local identity=require("readerxdevice")
+  section(t("ЭТО УСТРОЙСТВО","THIS DEVICE"))
+  row("device_name",t("Имя устройства","Device name"),{arrow=true,value=identity.get(G_reader_settings,Device.model),
+   desc=t("Имя передаётся при сохранении позиции. Пустое поле — модель устройства.","Sent with saved progress. Empty uses the device model."),
+   action=function()
+    local d
+    d=require("ui/widget/inputdialog"):new{title=t("Имя устройства","Device name"),
+     input=G_reader_settings:readSetting(identity.KEY) or "",input_hint=identity.get(G_reader_settings,Device.model),allow_newline=false,
+     buttons={{{text=t("Отмена","Cancel"),id="close",callback=function() UI:close(d) end},
+     {text=t("Сохранить","Save"),is_enter_default=true,callback=function()
+      if not identity.set(G_reader_settings,d:getInputText()) then
+       return self:info(t("До 48 символов, без управляющих символов.","Up to 48 characters, no control characters."))
+      end
+      if p then p.device_heartbeat_sent={} end
+      UI:close(d);v:refresh()
+     end}}}}
+    UI:show(d);d:onShowKeyboard()
+   end})
+  if p then nav("device_ids",t("Идентификаторы устройства","Device identifiers"),"device_ids",nil,
+   t("Для проверки после переноса настроек","Check after transferring settings")) end
   section(t("АВТОМАТИЧЕСКАЯ СИНХРОНИЗАЦИЯ","AUTO-SYNC"))
   if p then
    toggle("auto",t("Автосинхронизация документов","Auto-sync documents"),p.store.data.settings.auto_sync==true,function(x)
@@ -721,6 +741,30 @@ function C:page(frame,v)
      elseif item.callback then item.callback();v:refresh() end
     end})
   end
+ elseif route=="device_ids" then
+  title=t("Идентификаторы устройства","Device identifiers")
+  local p=Sync.find(r.ui)
+  note("native_device_id","KOReader",tostring(G_reader_settings:readSetting("device_id") or "—"))
+  note("deluxe_device_id","Deluxe-Sync",tostring(p and p.store.data.device_id or "—"))
+  note("id_hint",t("Проверка после клонирования","Check after cloning"),t("Сравни идентификаторы на двух читалках: они должны различаться. Имя устройства не меняет идентификаторы и не удаляет серверные записи.","Compare identifiers on both readers: they should differ. Renaming does not change identifiers or delete server records."))
+  local function canSplit()
+   return p and p.queue and p.queue:count()==0 and p.store.data.settings.auto_sync~=true and r.sync_interval==0
+    and not p.auto_pull_in_flight and not p.preview and not (r.sync_bridge and r.sync_bridge:isBusy())
+  end
+  action("split_deluxe_id",t("Создать новый ID Deluxe-Sync","Create new Deluxe-Sync ID"),function()
+   if not canSplit() then return self:info(t("Отключи автообмен и периодическую отправку, дождись окончания обмена и освободи очередь.","Disable auto-sync and periodic push, finish sync and empty the queue first.")) end
+   self:confirm(t("Только если у двух читалок одинаковый ID Deluxe-Sync. Сервер увидит эту читалку как новое устройство; старые записи не удаляются, статистика может разделиться. ID самого KOReader не меняется. Продолжить?","Only if both readers share a Deluxe-Sync ID. The server will see this reader as a new device; old records remain, statistics may split. KOReader's own ID is unchanged. Continue?"),function()
+    if not canSplit() then return self:info(t("Обмен начался, повтори после завершения.","Sync started; retry after completion.")) end
+    local identity=require("readerxdevice")
+    local good,ok=pcall(identity.replaceDeluxeId,p.store,function(id)
+     return require("readerxrestoreidentity").read(p.store.settings_obj.file).data.device_id==id
+    end)
+    if not good or not ok then return self:info(t("Не удалось сохранить новый ID. Проверь накопитель.","Could not save new ID. Check storage.")) end
+    p.device_heartbeat_sent={}
+    self:info(t("Новый ID сохранён. Следующая отправка создаст отдельную запись устройства.","New ID saved. The next push creates a separate device record."))
+   end,t("Создать новый ID","Create new ID"))
+  end,t("Только для ранее клонированных устройств; имя и сервер остаются прежними.","Only for previously cloned devices; name and server stay unchanged."),p~=nil)
+
  elseif route=="sync_status" then
   title=t("Состояние синхронизации","Sync status")
   local state=r.sync_control:status() or (r.sync_bridge and r.sync_bridge:state()) or "idle"
@@ -802,10 +846,13 @@ function C:page(frame,v)
   local B=require("readerxbackup");local roots=B.roots(r.ui.libraryx)
   note("archive",a.name)
   note("restore_warn",t("Только доверенные архивы","Trusted archives only"),t("Файлы настроек и плагинов будут заменены после выхода. Лишние файлы не удаляются. Сначала создаётся страховочный бэкап.","Settings and plugin files will be replaced after exit. Extra files remain. A safety backup is created first."))
-  action("restore_full",t("Восстановить и перезапустить","Restore and restart"),function()
+  local function restore(portable)
    if r.styles and r.styles.preview_active then return self:info(t("Сначала сохрани или отмени изменения оформления.","Save or discard style changes first.")) end
-   self:confirm(t("Восстановить архив? Настройки и код могут содержать исполняемые Lua-файлы. Используй только свой доверенный бэкап.","Restore this backup? Settings and plugins may contain executable Lua. Use only your trusted backup."),function()
-    local ok,plan=pcall(B.prepare,roots,a.name)
+   if r.sync_bridge and r.sync_bridge:isBusy() then return self:info(t("Дождись завершения синхронизации.","Finish synchronization first.")) end
+   local msg=portable and t("Перенести настройки? Имя и идентификаторы этой читалки сохраняются. Очередь отправки и код плагинов из архива не переносятся. Используй только свой доверенный бэкап.","Transfer settings? This reader keeps its name and identifiers. The archived outgoing queue and plugin code are not transferred. Use only your trusted backup.") or
+    t("Восстановить архив вместе с идентификаторами и очередью? Только для восстановления этой же читалки. Используй только свой доверенный бэкап.","Restore the archive including identifiers and queue? Only for recovery of this same reader. Use only your trusted backup.")
+   self:confirm(msg,function()
+    local ok,plan=pcall(B.prepare,roots,a.name,portable)
     if not ok then return self:info(t("Архив не восстановлен: ","Restore failed: ")..tostring(plan)) end
     r.ui:saveSettings();B.schedule(plan)
     self:forceClose()
@@ -814,7 +861,11 @@ function C:page(frame,v)
      else UI:broadcastEvent(Event:new("Exit",function() UI:quit(0) end)) end
     end)
    end,t("Восстановить","Restore"))
-  end)
+  end
+  action("transfer_full",t("Перенести с другой читалки","Transfer from another reader"),function() restore(true) end,
+   t("Сохранить своё имя, идентификаторы, очередь и версию плагинов","Keep this reader's name, identifiers, queue and plugin version"))
+  action("restore_full",t("Восстановить эту читалку","Restore this reader"),function() restore(false) end,
+   t("Полное восстановление, включая идентичность архива","Exact recovery including the archived identity"))
  elseif route=="named" and s then
   title=t("Именованные профили","Named profiles")
   local names=s.named_profiles and s.named_library.names(s.named_profiles) or {}
@@ -917,7 +968,7 @@ function C:page(frame,v)
   end
  elseif route=="about" then
   title=t("О ReaderX","About ReaderX")
-  note("version","ReaderX 1.0.0-beta.20",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("version","ReaderX 1.0.0-beta.21",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
   note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
   note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
  else

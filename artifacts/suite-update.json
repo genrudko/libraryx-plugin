@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "version": "1.0.0-beta.20",
-  "file": "ReaderX-Suite-beta.20.zip",
-  "size": 869204,
-  "sha256": "0655fa0c3845ab4b43a1ca2fa955c5b9bd3a899aae92ff932b670eeb2e2058f5",
-  "notes": "Экспериментальный системный поворот 180° на Onyx через команду прошивки. Для Kindle и остальных Android сохранён штатный поворот."
+  "version": "1.0.0-beta.21",
+  "file": "ReaderX-Suite-beta.21.zip",
+  "size": 876254,
+  "sha256": "fe15852e53ac1b71c1ddacba425dc6638c2b4524dec5cc8a114d9aeb054ffba3",
+  "notes": "Имена устройств и источник позиции, защита идентификаторов и очереди при переносе бэкапа."
 }

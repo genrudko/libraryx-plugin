@@ -1,0 +1,16 @@
+PASS actual settings input, persisted name, model retained, IDs unchanged, real settings parse
+PASS direct HTTP push contains selected name and ID
+PASS metadata fallback preserves device fields
+PASS automatic offline enqueue retains device name and ID
+PASS real queued HTTP retry sent same name and ID
+PASS TOTAL 5
+PASS actual settings input, persisted name, model retained, IDs unchanged, real settings parse
+PASS second device reads first device name and sees actual source in native pull dialog
+PASS preview names original local and remote device
+PASS preview restore sends local name; two distinct server device records
+PASS explicit ID repair persisted; native KOReader identity unchanged
+PASS new ID creates separate row without erasing old records
+PASS TOTAL 6
+PASS name and repaired Deluxe ID persisted after actual restart
+PASS TOTAL 1
+PASS HTTP fixture independently verified 6 writes and 3 distinct per-device records for identical book
