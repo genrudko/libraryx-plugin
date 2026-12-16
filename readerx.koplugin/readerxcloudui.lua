@@ -3,38 +3,71 @@ local UI=require("ui/uimanager")
 local M={}
 local function t(c,a,b)return c:t(a,b)end
 local function info(c,a,b)c:info(t(c,a,b))end
-local function fields(c,title,values,apply)
- local d
+local function fields(c,title,values,apply,remember,checked)
+ local d,check
  d=require("ui/widget/multiinputdialog"):new{title=title,fields=values,buttons={{
   {text=t(c,"Отмена","Cancel"),id="close",callback=function()UI:close(d)end},
-  {text=t(c,"Продолжить","Continue"),is_enter_default=true,callback=function()
+  {text=remember and t(c,"Сохранить","Save") or t(c,"Продолжить","Continue"),is_enter_default=true,callback=function()
    local x=d:getFields()
-   local ok,msg=apply(x,d)
+   local ok,msg=apply(x,d,check and check.checked or false)
    if ok==false then c:info(msg)end
   end}}}}
+ if remember then
+  check=require("ui/widget/checkbutton"):new{text=remember,checked=checked==true,parent=d}
+  d:addWidget(check)
+ end
  UI:show(d);d:onShowKeyboard()
 end
+local function options(config)
+ return {password=config and config.password,key=config and config.key,
+  remember_password=config and config.remember_password,remember_key=config and config.remember_key}
+end
 function M.configure(c,v,B,Cloud,roots,config)
- fields(c,t(c,"Папка WebDAV","WebDAV collection"),{
-  {description=t(c,"HTTPS-адрес существующей папки","HTTPS URL of an existing folder"),text=config and config.url or "",hint="https://host.example/ReaderX/"},
-  {description=t(c,"Имя пользователя WebDAV","WebDAV username"),text=config and config.user or ""},
- },function(x,d)
-  local ok=pcall(Cloud.save,roots,x[1],x[2])
-  if not ok then return false,t(c,"Неверный HTTPS-адрес, имя пользователя или ошибка записи.","Invalid HTTPS URL, username or storage error.")end
+ fields(c,t(c,"Подключение WebDAV","WebDAV connection"),{
+  {description=t(c,"HTTPS-адрес папки","HTTPS collection URL"),text=config and config.url or "",hint="https://host.example/ReaderX/"},
+  {description=t(c,"Имя пользователя","Username"),text=config and config.user or ""},
+  {description=config and config.password~=nil and t(c,"Пароль (пусто — оставить для того же адреса и логина)","Password (blank keeps it for the same URL and username)") or t(c,"Пароль WebDAV","WebDAV password"),text_type="password",text=""},
+ },function(x,d,remember)
+  local ok,new=pcall(Cloud.config,x[1],x[2])
+  if not ok then return false,t(c,"Неверный HTTPS-адрес или имя пользователя.","Invalid HTTPS URL or username.")end
+  local same=config and config.url==new.url and config.user==new.user
+  local o=options(same and config or nil)
+  o.password=same and x[3]=="" and config.password or x[3];o.remember_password=remember
+  local saved=pcall(Cloud.save,roots,new.url,new.user,o)
+  if not saved then return false,t(c,"Не удалось сохранить подключение.","Could not save connection.")end
   UI:close(d);v:refresh();return true
- end)
+ end,t(c,"Запомнить пароль на читалке","Remember password on reader"),config and config.remember_password)
+end
+function M.configureKey(c,v,Cloud,roots,config)
+ fields(c,t(c,"Пароль шифрования архива","Archive encryption password"),{
+  {description=t(c,"Новый пароль (от 12 символов ASCII)","New password (12+ ASCII characters)"),text_type="password",text=""},
+  {description=t(c,"Повтори пароль","Repeat password"),text_type="password",text=""},
+ },function(x,d,remember)
+  if not require("readerxcloudcrypto").validPassword(x[1]) or x[1]~=x[2] then
+   return false,t(c,"Пароль слишком короткий или не совпадает. Без него восстановление невозможно.","Password too short or mismatched. Recovery requires it.")
+  end
+  local o=options(config);o.key=x[1];o.remember_key=remember
+  if not pcall(Cloud.save,roots,config.url,config.user,o) then return false,t(c,"Не удалось сохранить пароль.","Could not save password.")end
+  UI:close(d);v:refresh();return true
+ end,t(c,"Запомнить пароль на читалке","Remember password on reader"),config.remember_key)
 end
 function M.auth(c,config,need_key,new_key,fn)
- local values={{description=t(c,"Пароль / пароль приложения WebDAV","WebDAV password / app password"),text_type="password",text=""}}
- if need_key then
-  values[#values+1]={description=t(c,"Пароль шифрования архива (от 12 символов ASCII; лучше длинная фраза)","Archive encryption password (12+ ASCII characters; a long phrase is better)"),text_type="password",text=""}
-  if new_key then values[#values+1]={description=t(c,"Повтори пароль шифрования","Repeat encryption password"),text_type="password",text=""}end
+ local pwd,key=config.password,config.key
+ if pwd~=nil and (not need_key or key~=nil) then fn(pwd,key);return end
+ local values,pi,ki,repeat_index={}
+ if pwd==nil then
+  pi=#values+1;values[pi]={description=t(c,"Пароль WebDAV","WebDAV password"),text_type="password",text=""}
+ end
+ if need_key and key==nil then
+  ki=#values+1;values[ki]={description=t(c,"Пароль шифрования (от 12 символов ASCII)","Encryption password (12+ ASCII characters)"),text_type="password",text=""}
+  if new_key then repeat_index=#values+1;values[repeat_index]={description=t(c,"Повтори пароль шифрования","Repeat encryption password"),text_type="password",text=""}end
  end
  fields(c,t(c,"Доступ к облачным копиям","Cloud backup access"),values,function(x,d)
-  if need_key and (not require("readerxcloudcrypto").validPassword(x[2]) or new_key and x[2]~=x[3]) then
-   return false,t(c,"Пароль шифрования слишком короткий или не совпадает. Запомни его: восстановить без него нельзя.","Encryption password is too short or does not match. Keep it safe; recovery is impossible without it.")
+  local entered=ki and x[ki] or key
+  if need_key and (not require("readerxcloudcrypto").validPassword(entered) or repeat_index and entered~=x[repeat_index]) then
+   return false,t(c,"Пароль шифрования слишком короткий или не совпадает.","Encryption password is too short or does not match.")
   end
-  UI:close(d);fn(x[1] or "",x[2]);return true
+  UI:close(d);fn(pi and x[pi] or pwd or "",entered);return true
  end)
 end
 function M.run(c,v,Cloud,roots,task,done,partial)
@@ -104,9 +137,22 @@ function M.page(c,frame,v,h)
   end)
  end
  if route=="cloud_backups" then
-  note("cloud_scope",t("Шифрование до отправки","Encrypted before upload"),t("AES-256-GCM. Пароли вводятся при каждой операции и не сохраняются. Без пароля шифрования облачный архив не восстановить.","AES-256-GCM. Passwords are entered for each operation and not saved. Recovery requires the encryption password."))
-  action("cloud_config",t("Настроить WebDAV","Configure WebDAV"),function()M.configure(c,v,B,Cloud,roots,config)end,config and config.url or t("Не настроено","Not configured"))
+  note("cloud_scope",t("Шифрование до отправки","Encrypted before upload"),t("AES-256-GCM. Пароли можно запомнить отдельно. На читалке они хранятся локально без шифрования и не входят в архивы. Без ключа архив не восстановить.","AES-256-GCM. Passwords can be remembered separately. They are stored locally unencrypted, outside backups. Recovery requires the archive key."))
+  action("cloud_config",t("Адрес, логин и пароль WebDAV","WebDAV address, username and password"),function()M.configure(c,v,B,Cloud,roots,config)end,config and config.url or t("Не настроено","Not configured"))
   if config then
+   action("cloud_test",t("Проверить подключение","Test connection"),function()
+    M.auth(c,config,false,false,function(password)
+     M.run(c,v,Cloud,roots,function()return Cloud.test(config,password)end,function()info(c,"Подключение и авторизация WebDAV работают.","WebDAV connection and authentication work.")end)
+    end)
+   end,config.password~=nil and (config.remember_password and t("Пароль сохранён","Password remembered") or t("Пароль на сеанс","Session password")) or t("Пароль будет запрошен","Password required"))
+   action("cloud_key",t("Пароль шифрования","Archive encryption password"),function()M.configureKey(c,v,Cloud,roots,config)end,
+    config.key and (config.remember_key and t("Сохранён","Remembered") or t("На сеанс","Session only")) or t("Не задан","Not set"))
+   action("cloud_forget",t("Забыть сохранённые пароли","Forget saved passwords"),function()
+    c:confirm(t("Удалить оба локально сохранённых пароля? Архивы останутся; для восстановления потребуется исходный пароль шифрования.","Forget both local passwords? Archives remain; recovery needs the original encryption password."),function()
+     if not pcall(Cloud.save,roots,config.url,config.user,{}) then return info(c,"Не удалось удалить пароли.","Could not remove passwords.")end
+     v:refresh()
+    end)
+   end,nil,config.password~=nil or config.key~=nil)
    section(t("СОЗДАНИЕ","CREATE"))
    action("cloud_compact",t("Создать облачную копию настроек","Create cloud settings backup"),function()
     M.auth(c,config,true,true,function(password,key)create(true,password,key)end)

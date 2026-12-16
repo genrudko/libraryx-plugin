@@ -360,6 +360,7 @@ function C:page(frame,v)
     available and t("Адреса и авторизация хранятся в KOReader","Addresses and authentication are stored by KOReader") or t("Включи OPDS в управлении плагинами KOReader и перезапусти","Enable OPDS in KOReader plugin management and restart"))
    action("opds_open",t("Открыть сетевые каталоги","Open network catalogs"),function()useFeature(F.openNetwork)end,t("Выбор сервера, поиск и загрузки","Select a server, search and download"),available)
    action("opds_add",t("Добавить каталог","Add catalog"),function()useFeature(function(ui)F.openNetwork(ui,nil,true)end)end,t("Адрес OPDS и учётные данные (при необходимости)","OPDS address and optional credentials"),available)
+   action("opds_sync",t("OPDS сервера синхронизации","Sync server OPDS"),function()useFeature(F.addSyncCatalog)end,t("Подключить общий каталог CrossPoint; пароль вводится вручную","Connect CrossPoint catalog; enter password manually"),available)
    toggle("opds_root",t("Загрузки в папку LibraryX","Downloads to LibraryX folder"),c.opds_root,function(x)
     if x and not lx:getLibraryRoot() then self:info(t("Сначала выбери папку библиотеки.","Choose the library folder first."));return end
     c.opds_root=x;putFeature(c)
@@ -1331,7 +1332,7 @@ function C:page(frame,v)
   end
  elseif route=="about" then
   title=t("О ReaderX","About ReaderX")
-  note("version","ReaderX 1.1.0-beta.25",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("version","ReaderX 1.1.0-beta.26",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
   note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
   note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
  else

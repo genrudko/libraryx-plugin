@@ -311,6 +311,54 @@ function M.detach(plugin)
  if h and h.status.markBook==h.wrapper then h.status.markBook=h.raw end
  plugin.readerx_series_hook=nil
 end
+-- CrossPoint exposes OPDS separately from KOSync. Never reuse the sync
+-- password hash as a catalog password; the reader's owner enters it.
+function M.addSyncCatalog(ui)
+ local host=ui.plugin.ui
+ local ok,Sync=pcall(require,"readerxsync")
+ local plugin=ok and Sync.find(host)
+ local servers=plugin and plugin.store:getEnabledServers() or {}
+ local function open(server)
+  local base=server and server.url or ""
+  local url=base:match("^https://") and base:gsub("/+$","").."/opds" or ""
+  if not M.openNetwork(ui) then return end
+  local browser=host.opds.opds_browser
+  local d
+  d=require("ui/widget/multiinputdialog"):new{
+   title=tr("OPDS сервера синхронизации","Sync server OPDS"),
+   fields={
+    {description=tr("Имя каталога","Catalog name"),text=server and server.name or "CrossPoint OPDS"},
+    {description=tr("HTTPS-адрес OPDS","HTTPS OPDS URL"),text=url,hint="https://server.example/opds"},
+    {description=tr("Имя пользователя","Username"),text=server and server.username or ""},
+    {description=tr("Пароль синхронизации (не WebDAV)","Sync password (not WebDAV)"),text_type="password",text=""},
+   },
+   buttons={{
+    {text=tr("Отмена","Cancel"),id="close",callback=function()UI():close(d)end},
+    {text=tr("Сохранить","Save"),is_enter_default=true,callback=function()
+     local f=d:getFields()
+     if f[1]=="" or not f[2]:match("^https://[^/%s]+/[^%s]+$") or f[2]:find("@",1,true) or f[3]=="" or f[4]=="" then
+      info(tr("Введи HTTPS-адрес, название каталога, логин и пароль.","Enter HTTPS URL, catalog name, username and password."));return
+     end
+     f[5]=false;f[6]=false
+     local existing
+     for i,item in ipairs(browser.servers or {}) do
+      if item.url==f[2] and item.username==f[3] then existing={idx=i+1};break end
+     end
+     browser:editCatalogFromInput(f,existing)
+     UI():close(d)
+    end}
+   }}
+  }
+  UI():show(d);d:onShowKeyboard()
+ end
+ if #servers<=1 then return open(servers[1]) end
+ local rows,d={}
+ for _,s in ipairs(servers) do rows[#rows+1]={{text=s.name or s.url,callback=function()UI():close(d);open(s)end}} end
+ rows[#rows+1]={{text=tr("Указать адрес вручную","Enter URL manually"),callback=function()UI():close(d);open()end}}
+ rows[#rows+1]={{text=tr("Отмена","Cancel"),callback=function()UI():close(d)end}}
+ d=require("ui/widget/buttondialog"):new{title=tr("Выбрать сервер OPDS","Select OPDS server"),buttons=rows}
+ UI():show(d)
+end
 function M.openNetwork(ui,query,add_catalog)
  local host=ui.plugin.ui;local opds=host and host.opds
  if not opds or not opds.onShowOPDSCatalog then info(tr("OPDS недоступен. Включи OPDS в управлении плагинами KOReader и перезапусти приложение. Локальная библиотека продолжает работать.","OPDS unavailable. Enable OPDS in KOReader plugin management and restart. The local library remains available."));return false end

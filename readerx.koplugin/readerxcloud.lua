@@ -1,9 +1,10 @@
--- Explicit HTTPS WebDAV cloud backup. No passwords in settings or archives.
+-- Explicit HTTPS WebDAV cloud backup. Optional local-only credentials, never archived.
 -- Never trust a returned href as a URL; filenames are validated and appended
 -- to the configured collection. Upload only encrypted bytes; no remote deletes
 -- except our own uncommitted upload staging object.
 local lfs=require("libs/libkoreader-lfs")
 local ffi=require("ffi")
+local bit=require("bit")
 require("ffi/posix_h")
 pcall(ffi.cdef,"int chmod(const char *path, unsigned int mode);")
 local B=require("readerxbackup")
@@ -30,25 +31,66 @@ function M.config(url,user)
  assert(type(user)=="string" and #user<=256 and not user:find("[%c:]"),"invalid WebDAV username")
  return {url="https://"..authority:lower()..path:gsub("/+$","").."/",host=host:lower(),user=user}
 end
--- Separate config file outside backup whitelist. Only endpoint and username.
+-- Local-only config outside the full and compact archive allowlists.
+-- Remembering credentials is explicit. On shared/FAT storage chmod is only
+-- best effort; the UI warns that this is not a hardware-backed secret store.
+local session={}
 local function configPath(roots)return roots.data.."/readerx-cloud.json"end
+local function binding(c)return c.url.."\n"..c.user end
+local function validPassword(x)return type(x)=="string" and #x<=2048 and not x:find("%z") end
 function M.load(roots)
  local p=configPath(roots)
  if mode(p)~="file" then return nil end
  local f=io.open(p,"rb");if not f then return nil end
- local s=f:read(4096);f:close()
- local ok,c=pcall(function()local x=json.decode(s);return M.config(x.url,x.user)end)
+ local s=f:read(32769);f:close()
+ if not s or #s>32768 then return nil end
+ local ok,c=pcall(function()
+  local x=json.decode(s);local cfg=M.config(x.url,x.user)
+  local memory=session[p]
+  if memory and memory.binding~=binding(cfg) then session[p]=nil;memory=nil end
+  cfg.remember_password=validPassword(x.password)
+  cfg.remember_key=C.validPassword(x.key)
+  if cfg.remember_password then cfg.password=x.password end
+  if cfg.remember_key then cfg.key=x.key end
+  if memory then
+   if memory.password~=nil then cfg.password=memory.password end
+   if memory.key~=nil then cfg.key=memory.key end
+  end
+  return cfg
+ end)
  return ok and c or nil
 end
-function M.save(roots,url,user)
- local c=M.config(url,user);local p=configPath(roots)
+function M.save(roots,url,user,options)
+ local c=M.config(url,user);local p=configPath(roots);options=options or {}
+ assert(options.password==nil or validPassword(options.password),"invalid WebDAV password")
+ assert(options.key==nil or C.validPassword(options.key),"invalid archive encryption password")
  assert(not mode(p) or mode(p)=="file","unsafe cloud config")
  assert(not mode(p..".part"),"unsafe cloud config temporary file")
- local f=assert(io.open(p..".part","wb"));local ok=f:write(json.encode{url=c.url,user=c.user});local closed=f:close()
- if not ok or not closed then os.remove(p..".part");error("cloud config write failed") end
- pcall(ffi.C.chmod,p..".part",384)
+ local obj={url=c.url,user=c.user}
+ if options.remember_password and options.password~=nil then obj.password=options.password end
+ if options.remember_key and options.key~=nil then obj.key=options.key end
+ local encoded=json.encode(obj)
+ local fd=ffi.C.open(p..".part",bit.bor(ffi.C.O_WRONLY,ffi.C.O_CREAT,ffi.os=="OSX" and 2048 or 128),ffi.cast("unsigned int",384))
+ assert(fd>=0,"cloud config create failed")
+ local ok=pcall(function()
+  local offset=0
+  while offset<#encoded do
+   local n=tonumber(ffi.C.write(fd,encoded:sub(offset+1),#encoded-offset))
+   assert(n and n>0,"cloud config write failed");offset=offset+n
+  end
+  assert(ffi.C.fsync(fd)==0,"cloud config sync failed")
+ end)
+ local closed=ffi.C.close(fd)
+ if not ok or closed~=0 then os.remove(p..".part");error("cloud config write failed") end
  if not os.rename(p..".part",p) then os.remove(p..".part");error("cloud config rename failed") end
- return c
+ session[p]={binding=binding(c),password=options.password,key=options.key}
+ return assert(M.load(roots))
+end
+function M.forgetSession(roots)session[configPath(roots)]=nil end
+function M.test(c,password)
+ -- PROPFIND is a read-only authenticated operation on the actual collection.
+ M.list(c,password)
+ return true
 end
 local function matches(host,name)
  name=name:lower()

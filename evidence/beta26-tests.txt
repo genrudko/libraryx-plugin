@@ -1,0 +1,98 @@
+ReaderX Suite 1.1.0-beta.26
+
+Final native UI and HTTP compatibility matrix:
+RUN /home/admin/work/readerx-suite-1.1/qa/beta26-cloud-600x800-reader.Nlzy47
+PASS cloud menu, endpoint form and contextual help through actual taps
+PASS connection check uses configured session password
+PASS compact cloud create via real encrypted background transfer
+PASS full cloud backup via actual UI, including installed plugins and fonts
+PASS cloud full archive downloaded, decrypted and inspected; native restore mode selection
+PASS TOTAL 5
+RUN /home/admin/work/readerx-suite-1.1/qa/beta26-cloud-1236x1648-fm.TzQKYd
+PASS cloud menu, endpoint form and contextual help through actual taps
+PASS connection check uses configured session password
+PASS compact cloud create via real encrypted background transfer
+PASS FileManager without document: cloud list and verified download to restore screen
+PASS TOTAL 4
+RUN /home/admin/work/readerx-suite-1.1/qa/beta26-compat-600x800-reader.0icxsi
+PASS real Spore client: native 404 -> discovery -> two authenticated pages, encoded cursor and null normalization
+PASS actual HTTPS capability response enables only compatible stats
+PASS actual LibraryX OPDS setup: address and username prefilled, password entered by owner, saved in native catalog
+PASS TOTAL 3
+
+Local-only credential persistence and archive exclusion:
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.findlib: crypto [57]
+ffi.load: libs/libcrypto.so.57
+PASS legacy settings, session-only, restart persistence, separate remember flags, mode 0600, full/compact exclusion, address change, forget, invalid key
+
+Packaged listing adapter tests:
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+PASS packaged CrossPoint library: two pages, JSON nulls, author mapping, deduplication, native fallback unchanged, unsupported and interrupted catalog
+
+Backup/updater regressions:
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+PASS full backup verified manifest, settings, fonts, three plugins, WAL, excludes cache/shm, staged recovery, safety archive, corruption refusal
+PASS unsafe paths, case collisions and out-of-scope plugins rejected before extraction
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+PASS compact manifest isolation, exact restore, compact safety copy, queue/index/code retained, full backup retention
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+PASS literal settings parser roundtrip and nonliteral rejection; no evaluation of archived code
+PASS portable transfer preserves local names/IDs incl .old, queue, installed plugins; imports account and settings
+PASS exact recovery restores archive identity/queue/code
+PASS new device does not import identity or source outgoing queue
+PASS local identity fallback and refusal if unrecoverable
+PASS portable restore rejects executable settings without side effects
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+PASS interrupted directory swap rolls back all three modules
+PASS verified full bundle install, rollback, redo, settings unchanged
+PASS archive traversal, out-of-scope modules, case collisions, incomplete bundle rejected
+
+Server verification (isolated exact official CrossPoint image, separate DB):
+PASS KOReader stats version 1 upload and retry deduplication.
+PASS actual CrossPoint paginated reading library schema and cursor.
+PASS actual CrossPoint OPDS enabled, Basic auth and root-relative links.
+Production: public capabilities returns only verified reading_statistics and library adapter marker; OPDS routes reject anonymous access, GPTAdmin/DAV/sync remain healthy. User account OPDS enabled, zero source catalogs. Stored deployment sync password is outdated; no production authenticated OPDS download or progress writes attempted. No credential changes. User supplies own passwords. Native OPDS configuration tested with synthetic credentials; physical readers remain untested.

@@ -6,7 +6,7 @@ local sha=require("ffi/sha2")
 local json=require("json")
 local Archive=require("ffi/archiver")
 local lib=ffi.loadlib("archive","13")
-local M={VERSION="1.1.0-beta.25"}
+local M={VERSION="1.1.0-beta.26"}
 -- PluginLoader may use an absolute external-storage path on Android.
 -- Resolve relative source paths once, while loading, not at request time.
 local source=debug.getinfo(1,"S").source

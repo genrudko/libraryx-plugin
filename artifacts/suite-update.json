@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "version": "1.1.0-beta.25",
-  "file": "ReaderX-Suite-beta.25.zip",
-  "size": 940768,
-  "sha256": "9cc3ad01b0674b1fa62f26024c12d483694b6c4ef8632839a7fb4056e6ae43e0",
-  "notes": "ReaderX Suite 1.1 beta.25: настройки ReaderX первым пунктом вкладки инструментов по умолчанию."
+  "version": "1.1.0-beta.26",
+  "file": "ReaderX-Suite-beta.26.zip",
+  "size": 944417,
+  "sha256": "0c8552e77d85c5f469ed5aade3f42e7d74d0bed3a793416d309478f8f554d9c2",
+  "notes": "ReaderX Suite 1.1 beta.26: удобный вход WebDAV, запоминание паролей, проверка подключения, OPDS CrossPoint и список книг совместимого сервера."
 }
