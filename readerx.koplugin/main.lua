@@ -97,7 +97,12 @@ function R:init()
     for _,k in ipairs{"top_edge","bottom_edge","top_gap","bottom_gap"} do
         self.spacing[k]=Layout.offset(setting(k,nil),nil)
     end
-    if self.ui and self.ui.menu then self.ui.menu:registerToMainMenu(self);self.ui.menu.tab_item_table=nil end
+    if self.ui and self.ui.menu then
+        local menu=self.ui.menu
+        menu:registerToMainMenu(self)
+        self.detach_menu_priority=require("readerxmenu").attach(menu)
+        menu.tab_item_table=nil
+    end
 end
 function R:geometry()
     return Bars.geometry(Layout.make(Screen:getWidth(),Screen:getHeight(),self.scale,self.spacing),self.bars)
@@ -568,6 +573,7 @@ function R:onOutOfScreenSaver()
     end)
 end
 function R:onCloseDocument()
+    if self.detach_menu_priority then self.detach_menu_priority();self.detach_menu_priority=nil end
     if self.onyx_rotation then self.onyx_rotation:cancel() end
     if self.light_presets then self.light_presets:close();self.light_presets=nil end
     if self.settings_controller then self.settings_controller:forceClose() end
@@ -576,7 +582,7 @@ function R:onCloseDocument()
     if self.styles and not self.legacy_styles then self.styles:onCloseDocument() end
     self:deactivate(false)
 end
-function R:onCloseWidget() self.closed=true;if self.onyx_rotation then self.onyx_rotation:cancel() end;if self.light_presets then self.light_presets:close();self.light_presets=nil end;if self.settings_controller then self.settings_controller:forceClose() end;if self.zones and self.zones.close then self.zones:close() end;self:detachSync();self:deactivate(false);self:freeText() end
+function R:onCloseWidget() self.closed=true;if self.detach_menu_priority then self.detach_menu_priority();self.detach_menu_priority=nil end;if self.onyx_rotation then self.onyx_rotation:cancel() end;if self.light_presets then self.light_presets:close();self.light_presets=nil end;if self.settings_controller then self.settings_controller:forceClose() end;if self.zones and self.zones.close then self.zones:close() end;self:detachSync();self:deactivate(false);self:freeText() end
 function R:rotate180()
     if self.onyx_rotation and self.onyx_system_rotation then return self.onyx_rotation:start() end
     self.ui:handleEvent(Event:new("InvertRotation"))

@@ -1,0 +1,34 @@
+ReaderX Suite 1.1.0-beta.25
+
+PASS menu priority, order and separators, no duplicates, explicit placement and disabled items, instance-only detach
+PASS destructive native menu rebuild uses independent original seed
+
+Native SDL KOReader v2026.07.1:
+RUN /home/admin/work/readerx-suite-1.1/qa/beta25-menu-600x800-default.pDY5yz
+PASS real MenuSorter fallback promoted; other items/separators identical; repeated rebuilds unique
+PASS tap first visible tools item opens ReaderX root and closes native menu
+PASS reopen remains on first page
+PASS TOTAL 3
+RUN /home/admin/work/readerx-suite-1.1/qa/beta25-menu-1236x1648-default.CitfSd
+PASS real MenuSorter fallback promoted; other items/separators identical; repeated rebuilds unique
+PASS tap first visible tools item opens ReaderX root and closes native menu
+PASS reopen remains on first page
+PASS TOTAL 3
+RUN /home/admin/work/readerx-suite-1.1/qa/beta25-menu-800x600-default.dTX05d
+PASS real MenuSorter fallback promoted; other items/separators identical; repeated rebuilds unique
+PASS tap first visible tools item opens ReaderX root and closes native menu
+PASS reopen remains on first page
+PASS TOTAL 3
+RUN /home/admin/work/readerx-suite-1.1/qa/beta25-menu-600x800-custom.jFfNOo
+PASS real MenuSorter fallback promoted; other items/separators identical; repeated rebuilds unique
+PASS tap first visible tools item opens ReaderX root and closes native menu
+PASS reopen remains on first page
+PASS TOTAL 3
+RUN /home/admin/work/readerx-suite-1.1/qa/beta25-menu-600x800-explicit.tEqpJ0
+PASS explicit custom position preserved after rebuild
+PASS TOTAL 1
+RUN /home/admin/work/readerx-suite-1.1/qa/beta25-menu-600x800-disabled.gCP0HU
+PASS explicit disabled entry remains absent after rebuild
+PASS TOTAL 1
+
+Initial failure: native MenuSorter consumes its flat input. Preserve independent pre-build seed on live menu instance; actual rebuild and reopen passed. Existing explicit placement and disabled items respected. No KOReader file or user menu order modifications. Physical readers not tested.
