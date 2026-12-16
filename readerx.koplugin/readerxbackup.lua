@@ -51,6 +51,8 @@ local function allowed(name)
     if rel:sub(-1)=="/" then return false end
     local top,rest=rel:match("^([^/]+)/(.+)$")
     if scope=="data" then
+        local src,book,extension,inside=rel:match("^%.libraryx%-remote/(%x+)/(%x+)/book%.?([a-z0-9.]*)%.sdr/(.+)$")
+        if src and #src==32 and #book==64 and inside and inside~="" then return true end
         if rootfile(rel) or (top and ({settings=true,styletweaks=true,patches=true,docsettings=true,hashdocsettings=true,history=true,fonts=true})[top]) then return true end
         local plugin=rel:match("^plugins/([^/]+)/.+$")
         if plugin and plugins[plugin] then return true end
@@ -142,6 +144,26 @@ function M.collect(roots)
     end
     if roots.userfonts and roots.userfonts~=roots.package.."/fonts/readerx-userfonts" then walk(roots.userfonts,"userfonts",files,seen,total) end
     if roots.linkfonts and roots.linkfonts~=roots.package.."/fonts/readerx-linkfonts" then walk(roots.linkfonts,"linkfonts",files,seen,total) end
+    -- Remote cache bytes are never included; only native document metadata.
+    local remote=roots.data.."/.libraryx-remote"
+    if mode(remote)=="directory" then
+        guard(remote)
+        for src in lfs.dir(remote) do
+            local p=remote.."/"..src
+            if #src==32 and src:match("^%x+$") and mode(p)=="directory" then
+                for id in lfs.dir(p) do
+                    local d=p.."/"..id
+                    if #id==64 and id:match("^%x+$") and mode(d)=="directory" then
+                        for name in lfs.dir(d) do
+                            if name:match("^book%.[a-z0-9.]*sdr$") and mode(d.."/"..name)=="directory" then
+                                walk(d.."/"..name,"data/.libraryx-remote/"..src.."/"..id.."/"..name,files,seen,total)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
     if roots.library then guard(roots.library);sidecars(roots.library,"",roots,files,seen,total) end
     table.sort(files,function(a,b)return a.name<b.name end)
     assert(#files>0,"empty backup")

@@ -354,10 +354,11 @@ function C:page(frame,v)
     end)
    else note("saved_missing",t("Полка удалена","Shelf removed")) end
   elseif route=="library_network" then
-   title=t("Сетевая библиотека (OPDS)","Network library (OPDS)")
+   title=t("Сетевые библиотеки и хранилища","Network libraries and storage")
    local c=config();local available=F.available(lx)
    note("opds_status",available and t("Штатный OPDS доступен","Native OPDS available") or t("OPDS недоступен","OPDS unavailable"),
     available and t("Адреса и авторизация хранятся в KOReader","Addresses and authentication are stored by KOReader") or t("Включи OPDS в управлении плагинами KOReader и перезапусти","Enable OPDS in KOReader plugin management and restart"))
+   action("remote_storage",t("Сетевые хранилища","Network storage"),function()useFeature(require("libraryxremoteui").show)end,t("Общий индекс облачных книг, загрузка по запросу и локальный кэш","Unified cloud catalog, on-demand download and local cache"))
    action("opds_open",t("Открыть сетевые каталоги","Open network catalogs"),function()useFeature(F.openNetwork)end,t("Выбор сервера, поиск и загрузки","Select a server, search and download"),available)
    action("opds_add",t("Добавить каталог","Add catalog"),function()useFeature(function(ui)F.openNetwork(ui,nil,true)end)end,t("Адрес OPDS и учётные данные (при необходимости)","OPDS address and optional credentials"),available)
    action("opds_sync",t("OPDS сервера синхронизации","Sync server OPDS"),function()useFeature(F.addSyncCatalog)end,t("Подключить общий каталог CrossPoint; пароль вводится вручную","Connect CrossPoint catalog; enter password manually"),available)
@@ -380,7 +381,7 @@ function C:page(frame,v)
   elseif route=="library_settings" then
    title=t("Настройки библиотеки","Library settings")
    nav("library_shelves",t("Умные полки","Smart shelves"),"library_shelves",nil,t("Подборки, порядок и сохранённые фильтры","Collections, order and saved filters"))
-   nav("library_network",t("Сетевая библиотека (OPDS)","Network library (OPDS)"),"library_network",nil,t("Каталоги, поиск и загрузки","Catalogs, search and downloads"))
+   nav("library_network",t("Сетевые библиотеки и хранилища","Network libraries and storage"),"library_network",nil,t("OPDS, облачные книги и загрузки","OPDS, cloud books and downloads"))
    nav("library_series",t("Книжные серии","Book series"),"library_series",nil,t("Прогресс и следующий том","Progress and next volume"))
    section(t("КАТАЛОГ И ОФОРМЛЕНИЕ","CATALOG AND APPEARANCE"))
    action("library_root",t("Папка библиотеки","Library folder"),chooseFolder,lx:getLibraryRoot() or t("Не выбрана","Not selected"))
@@ -392,7 +393,7 @@ function C:page(frame,v)
    nav("cloud_backups",t("Облачные бэкапы ReaderX","ReaderX cloud backups"),"cloud_backups",nil,t("Доступно и без открытой книги","Available without an open book"))
    if not self.library_only then nav("suite_updates",t("Обновление ReaderX Suite","ReaderX Suite update"),"updates")
    else note("suite_updates",t("Обновление ReaderX Suite","ReaderX Suite update"),t("Открой книгу и раздел обновлений ReaderX.","Open a book and the ReaderX update page.")) end
-   note("library_version","LibraryX 2.0.0",t("В составе ReaderX Suite","Included in ReaderX Suite"))
+   note("library_version","LibraryX 2.1.0",t("В составе ReaderX Suite","Included in ReaderX Suite"))
    action("library_reset",t("Сбросить настройки библиотеки","Reset library settings"),function()
     self:confirm(t("Сбросить параметры каталога LibraryX? Книги, индекс и сохранённые полки не удаляются.","Reset LibraryX catalog settings? Books, index and saved shelves are not deleted."),function()
      S.resetAll();if lx.library_ui then lx.library_ui:refreshRoot() end
@@ -1332,7 +1333,7 @@ function C:page(frame,v)
   end
  elseif route=="about" then
   title=t("О ReaderX","About ReaderX")
-  note("version","ReaderX 1.1.0-beta.26",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("version","ReaderX 1.1.0",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
   note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
   note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
  else

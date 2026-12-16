@@ -203,6 +203,7 @@ function M.upload(roots,c,password,key,name,work)
  return result
 end
 function M.download(roots,c,password,key,name,work)
+ local available,reason=C.available();assert(available,reason)
  assert(M.validName(name),"invalid archive name")
  local encrypted=work..".encrypted.part";local plain=work..".plain.part";local output
  local ok,result=pcall(function()

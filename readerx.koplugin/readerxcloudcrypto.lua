@@ -1,34 +1,126 @@
 -- Versioned streaming authenticated encryption using KOReader's libcrypto.
 -- RXCB0001 || salt(16) || nonce(12) || ciphertext || GCM tag(16).
 -- Header and original archive filename are authenticated as AAD.
+-- Declare only stable opaque-pointer C APIs. Older KOReader releases may
+-- lack ffi/crypto_h; Turbo can also have its own typedefs in the same VM.
 local ffi=require("ffi")
-require("ffi/crypto_h")
+local lfs=require("libs/libkoreader-lfs")
 pcall(ffi.cdef,"int chmod(const char *path, unsigned int mode);")
 ffi.cdef[[
-typedef struct env_md_st EVP_MD;
-const EVP_MD *EVP_sha256(void);
-int PKCS5_PBKDF2_HMAC(const char *, int, const unsigned char *, int, int, const EVP_MD *, int, unsigned char *);
+const void *EVP_sha256(void);
+int PKCS5_PBKDF2_HMAC(const char *, int, const unsigned char *, int, int, const void *, int, unsigned char *);
 int RAND_bytes(unsigned char *, int);
-const EVP_CIPHER *EVP_aes_256_gcm(void);
-int EVP_CipherInit_ex(EVP_CIPHER_CTX *, const EVP_CIPHER *, ENGINE *, const unsigned char *, const unsigned char *, int);
-int EVP_CipherUpdate(EVP_CIPHER_CTX *, unsigned char *, int *, const unsigned char *, int);
-int EVP_CipherFinal_ex(EVP_CIPHER_CTX *, unsigned char *, int *);
-int EVP_CIPHER_CTX_ctrl(EVP_CIPHER_CTX *, int, int, void *);
+const void *EVP_aes_256_gcm(void);
+void *EVP_CIPHER_CTX_new(void);
+void EVP_CIPHER_CTX_free(void *);
+int EVP_CipherInit_ex(void *, const void *, void *, const unsigned char *, const unsigned char *, int);
+int EVP_CipherUpdate(void *, unsigned char *, int *, const unsigned char *, int);
+int EVP_CipherFinal_ex(void *, unsigned char *, int *);
+int EVP_CIPHER_CTX_ctrl(void *, int, int, void *);
 ]]
-local lib=ffi.loadlib("crypto","57")
-local lfs=require("libs/libkoreader-lfs")
 local M={MAX=2*1024*1024*1024+64*1024*1024,ITERATIONS=600000}
 local MAGIC="RXCB0001"
+local lib,backend,failure
+local symbols={"EVP_sha256","PKCS5_PBKDF2_HMAC","RAND_bytes","EVP_aes_256_gcm",
+ "EVP_CIPHER_CTX_new","EVP_CIPHER_CTX_free","EVP_CipherInit_ex","EVP_CipherUpdate","EVP_CipherFinal_ex","EVP_CIPHER_CTX_ctrl"}
+local function hex(s)return (s:gsub(".",function(c)return string.format("%02x",c:byte())end))end
+-- Small known-answer tests, not the expensive per-archive derivation.
+-- No files, network, user password or global crypto state is modified.
+local function probe(candidate)
+ for _,name in ipairs(symbols)do assert(candidate[name]~=nil,"missing "..name)end
+ local md,cipher=candidate.EVP_sha256(),candidate.EVP_aes_256_gcm()
+ assert(md~=nil and cipher~=nil,"SHA-256 or AES-256-GCM unavailable")
+ local derived=ffi.new("unsigned char[32]")
+ assert(candidate.PKCS5_PBKDF2_HMAC("password",8,"salt",4,1,md,32,derived)==1,"PBKDF2 self-test failed")
+ assert(hex(ffi.string(derived,32))=="120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b","PBKDF2 incorrect result")
+ ffi.fill(derived,32,0)
+ local random_bytes=ffi.new("unsigned char[16]")
+ assert(candidate.RAND_bytes(random_bytes,16)==1,"secure random unavailable")
+ local zero=ffi.new("unsigned char[32]");local iv=ffi.new("unsigned char[12]")
+ local tag=ffi.new("unsigned char[16]");local out=ffi.new("unsigned char[64]");local n=ffi.new("int[1]")
+ local ciphertext
+ local function check(encrypt,bad)
+  local ctx=candidate.EVP_CIPHER_CTX_new();assert(ctx~=nil,"cipher allocation failed")
+  local ok,err=pcall(function()
+   assert(candidate.EVP_CipherInit_ex(ctx,cipher,nil,zero,iv,encrypt and 1 or 0)==1,"GCM init failed")
+   if encrypt then
+    assert(candidate.EVP_CipherUpdate(ctx,out,n,zero,16)==1 and n[0]==16,"GCM encryption failed")
+    ciphertext=ffi.string(out,16)
+    assert(hex(ciphertext)=="cea7403d4d606b6e074ec5d3baf39d18","GCM incorrect ciphertext")
+    assert(candidate.EVP_CipherFinal_ex(ctx,out,n)==1 and n[0]==0,"GCM final failed")
+    assert(candidate.EVP_CIPHER_CTX_ctrl(ctx,0x10,16,tag)==1,"GCM tag failed")
+    assert(hex(ffi.string(tag,16))=="d0d1c8a799996bf0265b98b5d48ab919","GCM incorrect tag")
+   else
+    assert(candidate.EVP_CipherUpdate(ctx,out,n,ciphertext,16)==1 and n[0]==16,"GCM decryption failed")
+    assert(ffi.string(out,16)==string.rep("\0",16),"GCM incorrect plaintext")
+    if bad then tag[0]=(tag[0]+1)%256 end
+    assert(candidate.EVP_CIPHER_CTX_ctrl(ctx,0x11,16,tag)==1,"GCM tag setup failed")
+    local rc=candidate.EVP_CipherFinal_ex(ctx,out,n)
+    assert(bad and rc~=1 or not bad and rc==1,"GCM authentication self-test failed")
+   end
+  end)
+  candidate.EVP_CIPHER_CTX_free(ctx)
+  if not ok then error(err,0)end
+ end
+ check(true);check(false);check(false,true)
+end
+local function choose()
+ local errors={}
+ local function attempt(label,load)
+  local ok,candidate=pcall(load)
+  if ok then
+   local verified,err=pcall(probe,candidate)
+   if verified then lib,backend=candidate,label;return true end
+   errors[#errors+1]=label..": "..tostring(err)
+  else errors[#errors+1]=label..": "..tostring(candidate) end
+ end
+ -- Native loader understands Android's monolithic library and platform paths.
+ if type(ffi.loadlib)=="function" then
+  if attempt("KOReader crypto",function()return ffi.loadlib("crypto","57")end)then return end
+  if attempt("KOReader unversioned crypto",function()return ffi.loadlib("crypto",nil)end)then return end
+ end
+ -- Alternate installed ABI versions, without copying foreign binaries to
+ -- Kindle or changing KOReader files. Never mix functions from two handles.
+ local dirs={lfs.currentdir().."/libs"}
+ if os.getenv("IS_ANDROID") then
+  local ok,a=pcall(require,"android")
+  if ok and type(a.nativeLibraryDir)=="string"then dirs[#dirs+1]=a.nativeLibraryDir end
+ end
+ for _,dir in ipairs(dirs)do
+  local names={}
+  if lfs.attributes(dir,"mode")=="directory"then
+   pcall(function()for name in lfs.dir(dir)do
+    if name=="libcrypto.so" or name:match("^libcrypto%.so%.[0-9.]+$") or name=="libkoreader-monolibtic.so"then names[#names+1]=name end
+   end end)
+  end
+  table.sort(names)
+  for i=1,math.min(#names,12)do
+   local name=names[i]
+   if attempt(name,function()return ffi.load(dir.."/"..name)end)then return end
+  end
+ end
+ -- Official OpenSSL ABIs, when supplied by the operating system.
+ for _,name in ipairs{"libcrypto.so.3","libcrypto.so.1.1","libcrypto.so.1.0.0"}do
+  if attempt(name,function()return ffi.load(name)end)then return end
+ end
+ failure=ffi.os.."/"..ffi.arch.."\n"..table.concat(errors,"\n")
+end
+function M.available()
+ if not lib and not failure then
+  local ok,err=pcall(choose)
+  if not ok then failure=ffi.os.."/"..ffi.arch.."\n"..tostring(err)end
+ end
+ if lib then return true,backend end
+ return false,failure or "No compatible AES-GCM backend"
+end
 local function random(n)
  local b=ffi.new("unsigned char[?]",n)
  assert(lib.RAND_bytes(b,n)==1,"secure random unavailable")
  return ffi.string(b,n)
 end
 function M.validPassword(p) return type(p)=="string" and #p>=12 and #p<=1024 and not p:find("%z") end
-function M.available()
- return pcall(function() assert(lib.EVP_aes_256_gcm()~=nil and lib.EVP_sha256()~=nil) end)
-end
 function M.transform(input,output,password,name,encrypt)
+ local available,reason=M.available();assert(available,reason)
  assert(M.validPassword(password),"encryption password must contain at least 12 bytes")
  assert(type(name)=="string" and #name<=128,"invalid archive name")
  local a=lfs.symlinkattributes(input);assert(a and a.mode=="file" and a.size>0 and a.size<=M.MAX+52,"invalid input archive")

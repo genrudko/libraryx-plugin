@@ -96,8 +96,22 @@ function M.page(c,frame,v,h)
  local note,nav,action,section=h.note,h.nav,h.action,h.section
  local ok,Cloud=pcall(require,"readerxcloud")
  local title=t("Облачные бэкапы","Cloud backups")
- if not ok or not require("readerxcloudcrypto").available() then
-  note("cloud_unavailable",t("Шифрование недоступно","Encryption unavailable"),t("Сборка KOReader не предоставляет требуемый libcrypto. Незашифрованная отправка запрещена.","This KOReader build lacks required libcrypto support. Unencrypted upload is disabled."));return title
+ local function diagnostic(label,reason)
+  local uok,updater=pcall(require,"readerxupdater")
+  local vok,revision=pcall(function()return require("version"):getCurrentRevision()end)
+  local details="ReaderX "..tostring(uok and updater.VERSION or "?").."\nKOReader "..tostring(vok and revision or "?").."\n"..tostring(reason)
+  local good,logger=pcall(require,"logger");if good then logger.warn(label,details)end
+  action("cloud_diagnostic",t("Причина ошибки","Error details"),function()c:info(details)end,t("Показать техническую диагностику","Show technical diagnostics"))
+ end
+ if not ok then
+  note("cloud_unavailable",t("Не удалось загрузить облачный модуль","Could not load cloud module"),t("Это не обязательно ошибка шифрования. Отправка отключена.","This is not necessarily a crypto error. Upload is disabled."))
+  diagnostic("ReaderX cloud initialization failed",Cloud)
+  return title
+ end
+ local crypto_ok,crypto_detail=require("readerxcloudcrypto").available()
+ if not crypto_ok then
+  note("cloud_unavailable",t("Шифрование недоступно","Encryption unavailable"),t("Самопроверка криптобиблиотеки не пройдена. Отправка и расшифровка отключены; настройки и проверка подключения доступны.","Crypto self-test failed. Upload and decryption are disabled; configuration and connection tests remain available."))
+  diagnostic("ReaderX cloud crypto unavailable",crypto_detail)
  end
  local B=require("readerxbackup");local roots=B.roots(r.ui.libraryx or r.libraryx)
  local config=Cloud.load(roots)
@@ -108,7 +122,7 @@ function M.page(c,frame,v,h)
   return true
  end
  local function create(compact,password,key)
-  if not idle() then return end
+  if not crypto_ok or not idle() then return end
   -- Create the verified ZIP in the same UI tick as the final settings
   -- flush, as the existing local backup does. A forked snapshot races
   -- with parent timers and SQLite writes. Only encryption/network fork.
@@ -129,7 +143,7 @@ function M.page(c,frame,v,h)
   end)
  end
  local function upload(name)
-  if not idle()then return end
+  if not crypto_ok or not idle()then return end
   M.auth(c,config,true,true,function(password,key)
    M.run(c,v,Cloud,roots,function(work)return Cloud.upload(roots,config,password,key,name,work)end,function(n)
     c:info(t("Зашифрованный архив отправлен и проверен: ","Encrypted archive uploaded and verified: ")..n)
@@ -156,11 +170,11 @@ function M.page(c,frame,v,h)
    section(t("СОЗДАНИЕ","CREATE"))
    action("cloud_compact",t("Создать облачную копию настроек","Create cloud settings backup"),function()
     M.auth(c,config,true,true,function(password,key)create(true,password,key)end)
-   end,t("Локальная копия + зашифрованная выгрузка","Local backup + encrypted upload"))
+   end,t("Локальная копия + зашифрованная выгрузка","Local backup + encrypted upload"),crypto_ok)
    action("cloud_full",t("Создать полный облачный бэкап","Create full cloud backup"),function()
     M.auth(c,config,true,true,function(password,key)create(false,password,key)end)
-   end,t("Настройки, шрифты, плагины, данные чтения; без книг","Settings, fonts, plugins, reading data; no books"))
-   nav("cloud_local",t("Отправить существующий архив","Upload an existing archive"),"cloud_local")
+   end,t("Настройки, шрифты, плагины, данные чтения; без книг","Settings, fonts, plugins, reading data; no books"),crypto_ok)
+   nav("cloud_local",t("Отправить существующий архив","Upload an existing archive"),"cloud_local",nil,nil,crypto_ok)
    section(t("ВОССТАНОВЛЕНИЕ","RESTORE"))
    action("cloud_browse",t("Открыть облачные архивы","Browse cloud archives"),function()
     M.auth(c,config,false,false,function(password)
@@ -176,7 +190,7 @@ function M.page(c,frame,v,h)
   table.sort(names,function(x,y)return x:match("%-(%d+%-%d+)%-")>y:match("%-(%d+%-%d+)%-")end)
   if #names==0 then note("empty",t("Нет архивов","No backups"))end
   for i,name in ipairs(names)do
-   action("cloud_upload:"..i,name,function()upload(name)end,name:match("^settings%-") and t("Компактный","Compact") or t("Полный","Full"))
+   action("cloud_upload:"..i,name,function()upload(name)end,name:match("^settings%-") and t("Компактный","Compact") or t("Полный","Full"),crypto_ok)
   end
  elseif route=="cloud_remote" then
   title=t("Облачные архивы","Cloud archives")
@@ -184,13 +198,13 @@ function M.page(c,frame,v,h)
   if #a.names==0 then note("empty",t("Нет облачных архивов","No cloud archives"))end
   for i,name in ipairs(a.names)do
    action("cloud_download:"..i,name,function()
-    if not idle()then return end
+    if not crypto_ok or not idle()then return end
     M.auth(c,config,true,false,function(password,key)
      M.run(c,v,Cloud,roots,function(work)return Cloud.download(roots,config,password,key,name,work)end,function(n)
       v:push("full_restore",{name=n,compact=n:match("^settings%-")~=nil})
      end)
     end)
-   end,name:match("^settings%-") and t("Компактный · скачать и восстановить","Compact · download and restore") or t("Полный · скачать и восстановить","Full · download and restore"))
+   end,name:match("^settings%-") and t("Компактный · скачать и восстановить","Compact · download and restore") or t("Полный · скачать и восстановить","Full · download and restore"),crypto_ok)
   end
  end
  return title

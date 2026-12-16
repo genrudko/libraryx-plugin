@@ -6,7 +6,7 @@ local sha=require("ffi/sha2")
 local json=require("json")
 local Archive=require("ffi/archiver")
 local lib=ffi.loadlib("archive","13")
-local M={VERSION="1.1.0-beta.26"}
+local M={VERSION="1.1.0"}
 -- PluginLoader may use an absolute external-storage path on Android.
 -- Resolve relative source paths once, while loading, not at request time.
 local source=debug.getinfo(1,"S").source
@@ -134,7 +134,7 @@ end
 function M.check(request)
  local data,n={},0
  local fetch=request or M.request
- fetch(BASE.."suite-update.json",function(chunk)
+ fetch(BASE.."suite-update.json"..(request and "" or "?check="..nonce()),function(chunk)
   if chunk then n=n+#chunk;assert(n<=16384,"manifest too large");data[#data+1]=chunk end
   return 1
  end)
