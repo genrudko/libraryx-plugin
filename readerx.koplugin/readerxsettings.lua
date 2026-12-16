@@ -249,7 +249,7 @@ function C:page(frame,v)
  elseif route=="help_hub" then
   title=t("Справка ReaderX","ReaderX help")
   for _,topic in ipairs(Help.topics) do
-   if not self.library_only or topic[1]=="start" or topic[1]=="library" or topic[1]=="shelves" or topic[1]=="series" or topic[1]=="network" then
+   if not self.library_only or topic[1]=="start" or topic[1]=="library" or topic[1]=="shelves" or topic[1]=="series" or topic[1]=="network" or topic[1]=="cloud" then
     nav("help_"..topic[1],t(topic[2],topic[3]),"help_topic",{topic=topic[1]})
    end
   end
@@ -388,6 +388,7 @@ function C:page(frame,v)
    nav("library_navigation",t("Навигация","Navigation"),"library_navigation")
    nav("library_index",t("Индексация","Indexing"),"library_index")
    nav("library_language",t("Язык библиотеки","Library language"),"library_language")
+   nav("cloud_backups",t("Облачные бэкапы ReaderX","ReaderX cloud backups"),"cloud_backups",nil,t("Доступно и без открытой книги","Available without an open book"))
    if not self.library_only then nav("suite_updates",t("Обновление ReaderX Suite","ReaderX Suite update"),"updates")
    else note("suite_updates",t("Обновление ReaderX Suite","ReaderX Suite update"),t("Открой книгу и раздел обновлений ReaderX.","Open a book and the ReaderX update page.")) end
    note("library_version","LibraryX 2.0.0",t("В составе ReaderX Suite","Included in ReaderX Suite"))
@@ -868,13 +869,13 @@ function C:page(frame,v)
   action("push",t("Отправить позицию","Push progress"),function() r.ui:handleEvent(Event:new("DeluxeSyncPushProgress")) end,nil,Sync.available(r.ui,"deluxe_push"))
   action("pull",t("Получить позицию","Pull progress"),function() r.ui:handleEvent(Event:new("DeluxeSyncPullProgress")) end,nil,Sync.available(r.ui,"deluxe_pull"))
   local energy_modes={{key="normal",label=t("Обычный (с уведомлениями)","Normal (with notifications)")}}
-  if quiet then energy_modes[#energy_modes+1]={key="quiet",label=t("Тихий (только индикатор)","Silent (indicator only)")} end
+  if quiet then energy_modes[#energy_modes+1]={key="quiet",label=t("Тихий (приём: самая дальняя позиция)","Silent (pull: farthest position)")} end
   if r.android_bridge then
    local capability=r.android_bridge.bridgeStatus()
    local authorized=capability and capability.authorized
    if authorized then
     note("android_wifi",t("ReaderX Wi-Fi Bridge подключён","ReaderX Wi-Fi Bridge authorized"),t("Автоматическое управление Wi-Fi разрешено. При отказе Android будет предложена системная панель.","Automatic Wi-Fi control authorized. If Android rejects it, the system panel is offered."))
-    energy_modes[#energy_modes+1]={key="quiet",label=t("Тихий (только индикатор)","Silent (indicator only)")}
+    energy_modes[#energy_modes+1]={key="quiet",label=t("Тихий (приём: самая дальняя позиция)","Silent (pull: farthest position)")}
    else
     note("android_wifi",t("Wi-Fi на Android","Wi-Fi on Android"),t("Без помощника при запрете прямого переключения открывается системная панель. Обмен продолжится после подключения; выключение потребует ручного переключения.","Without the helper, Android's system panel opens if direct toggling is denied. Sync resumes on connection; turning off requires manual action."))
     action("wifi_bridge",capability and t("Разреши управление в Wi-Fi Bridge","Authorize in Wi-Fi Bridge") or t("Скачать ReaderX Wi-Fi Bridge","Download ReaderX Wi-Fi Bridge"),function()
@@ -891,7 +892,7 @@ function C:page(frame,v)
   action("energy_pull",t("Wi-Fi → получить → выключить","Wi-Fi → pull → off"),function() r:energySync("pull") end,nil,r:canEnergySync())
   if r.sync_bridge and r.sync_bridge.deferred_pull then
    action("pending_pull",t("Подтвердить полученную позицию","Review received position"),function() r.sync_bridge:showDeferredPull();v:refresh() end,
-    t("Получена в тихом режиме; требуется выбор.","Received silently; decision required."))
+    t("Ожидает ручного выбора.","Awaiting manual review."))
   end
 
  elseif route=="deluxe" then
@@ -975,6 +976,10 @@ function C:page(frame,v)
    {"idle","⊘",t("Нет результата в этом сеансе","No known result this session")},
   }
   for _,st in ipairs(states) do if st[1]==state then note("status",t("Текущий статус","Current status"),st[2].."  "..st[3]) end end
+  if r.sync_bridge and r.sync_bridge.last_quiet_pull then
+   local quiet={applied=t("Переход на дальнюю позицию выполнен","Moved to farthest position"),not_ahead=t("Текущая позиция не ближе серверной; оставлена","Local position is at least as far; kept"),no_remote=t("Нет полученных позиций","No remote positions"),no_valid_position=t("Нет корректной позиции","No valid position"),not_applied=t("Переход не подтверждён","Navigation not confirmed"),unavailable=t("Чтение недоступно","Reading unavailable")}
+   note("quiet_pull_result",t("Тихий приём","Silent pull"),quiet[r.sync_bridge.last_quiet_pull] or "—")
+  end
   local p=Sync.find(r.ui)
   local j=r.sync_journal
   local function pct(n) return type(n)=="number" and string.format("%.1f%%",n*100) or "—" end
@@ -1121,10 +1126,13 @@ function C:page(frame,v)
  elseif route=="maintenance" then
   title=t("Обслуживание","Maintenance")
   nav("updates",t("Обновление ReaderX Suite","ReaderX Suite update"),"updates",nil,t("Версия, проверка и установка","Version, check and install"))
+  nav("cloud_backups",t("Облачные бэкапы","Cloud backups"),"cloud_backups",nil,t("Компактные и полные, шифрование, восстановление","Compact and full, encryption, restore"))
   nav("compact_settings",t("Компактные копии настроек","Compact settings backups"),"compact_settings",nil,t("Копия перед обновлением, интервал, восстановление","Pre-update backup, interval, restore"))
   nav("full_backup",t("Полный бэкап KOReader","Full KOReader backup"),"full_backup",nil,t("Настройки, шрифты, плагины и данные чтения","Settings, fonts, plugins and reading data"))
   nav("diagnostics",t("Диагностика","Diagnostics"),"diagnostics",nil,t("Проверка компонентов и локальный отчёт","Component check and local report"))
   nav("about",t("О ReaderX Suite","About ReaderX Suite"),"about")
+ elseif route:match("^cloud_") then
+  title=require("readerxcloudui").page(self,frame,v,{note=note,nav=nav,action=action,section=section})
  elseif route=="compact_settings" then
   title=t("Компактные копии настроек","Compact settings backups")
   local M=require("readerxmaintenance");local o=M.options()
@@ -1141,6 +1149,7 @@ function C:page(frame,v)
    local ok,path=M.create(r);self:info(ok and path or t("Не удалось создать копию: ","Backup failed: ")..tostring(path));v:refresh()
   end)end)
   nav("compact_backups",t("Восстановить компактную копию","Restore compact backup"),"compact_backups")
+  nav("cloud_backups",t("Облачные бэкапы","Cloud backups"),"cloud_backups")
  elseif route=="diagnostics" then
   title=t("Диагностика","Diagnostics")
   local M=require("readerxmaintenance")
@@ -1171,6 +1180,7 @@ function C:page(frame,v)
    end)
   end)
   nav("full_backups",t("Восстановить полный бэкап","Restore full backup"),"full_backups")
+  nav("cloud_backups",t("Облачные бэкапы","Cloud backups"),"cloud_backups")
   local ok,folder=pcall(B.folder,roots)
   note("backup_folder",t("Папка архивов","Backup folder"),tostring(folder))
   action("restore_report",t("Результат последнего восстановления","Last restore result"),function()
@@ -1200,7 +1210,8 @@ function C:page(frame,v)
    self:confirm(msg,function()
     local ok,plan=pcall(B.prepare,roots,a.name,portable)
     if not ok then return self:info(t("Архив не восстановлен: ","Restore failed: ")..tostring(plan)) end
-    r.ui:saveSettings();B.schedule(plan)
+    if r.ui.saveSettings then r.ui:saveSettings() else UI:broadcastEvent(Event:new("FlushSettings"));G_reader_settings:flush() end
+    B.schedule(plan)
     self:forceClose()
     UI:nextTick(function()
      if Device:canRestart() then UI:broadcastEvent(Event:new("Restart"))
@@ -1320,7 +1331,7 @@ function C:page(frame,v)
   end
  elseif route=="about" then
   title=t("О ReaderX","About ReaderX")
-  note("version","ReaderX 1.1.0-beta.23",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("version","ReaderX 1.1.0-beta.24",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
   note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
   note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
  else

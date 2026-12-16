@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "version": "1.1.0-beta.23",
-  "file": "ReaderX-Suite-beta.23.zip",
-  "size": 926516,
-  "sha256": "95c6547e17871045bc553ba0a955dfb9ce601da15c390227aa9cae65421d9187",
-  "notes": "ReaderX Suite 1.1 beta.23: видимые умные полки и OPDS, новый порядок настроек, контекстная справка и подсказки."
+  "version": "1.1.0-beta.24",
+  "file": "ReaderX-Suite-beta.24.zip",
+  "size": 939602,
+  "sha256": "872b6bd56237df556ee1c3ca89abb64cbc653de112e871cf1822187f50a7d74d",
+  "notes": "ReaderX Suite 1.1 beta.24: тихий приём самой дальней позиции, облачные компактные и полные бэкапы HTTPS WebDAV с шифрованием."
 }

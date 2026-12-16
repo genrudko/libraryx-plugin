@@ -59,6 +59,28 @@ end
         '    addRemoteRow(_("Server"), server_names)\n    addRemoteRow(_("Source device"), readerXSourceNames(self.preview.remote, #names > 1))')
     one('text = _("CONFIRMED POSITION"),',
         'text = _("CONFIRMED POSITION") .. "\\n" .. readerXSourceNames(self.preview.remote, false),')
+    # Explicit silent ReaderX receive gets every native result, not the
+    # timestamp-based automatic policy. Normal and periodic pulls unchanged.
+    one('function ProgressSyncDeluxe:pullAll(interactive)',
+        """function ProgressSyncDeluxe:readerXQuietPull(callback)
+    return self:pullAll(false, callback)
+end
+
+function ProgressSyncDeluxe:pullAll(interactive, readerx_callback)""")
+    one('        if interactive then UIManager:show(InfoMessage:new{ text = _("No enabled sync servers could be queried.") }) end\n        return',
+        '        if readerx_callback then readerx_callback({})\n        elseif interactive then UIManager:show(InfoMessage:new{ text = _("No enabled sync servers could be queried.") }) end\n        return')
+    one('                    if interactive then\n                        logger.dbg("Deluxe-Sync: building Sync Card with", #results, "results")',
+        '                    if readerx_callback then\n                        readerx_callback(results)\n                    elseif interactive then\n                        logger.dbg("Deluxe-Sync: building Sync Card with", #results, "results")')
+    one('function ProgressSyncDeluxe:applyRemotePosition(group)\n    if not group then return end',
+        """function ProgressSyncDeluxe:applyRemotePosition(group)
+    if not group then return end
+    local target = group.readerx_target
+    if target then
+        local events = {page="GotoPage", xpointer="GotoXPointer", percent="GotoPercent"}
+        local event = events[target.kind]
+        if event then self.ui:handleEvent(Event:new(event, target.value)) end
+        return
+    end""")
     files[key]=code.encode('utf-8')
     # Other optional uploads use the same local display name, while keeping
     # their existing device_id and real hardware model for registration.

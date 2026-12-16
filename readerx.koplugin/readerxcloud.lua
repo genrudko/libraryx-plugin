@@ -1,0 +1,190 @@
+-- Explicit HTTPS WebDAV cloud backup. No passwords in settings or archives.
+-- Never trust a returned href as a URL; filenames are validated and appended
+-- to the configured collection. Upload only encrypted bytes; no remote deletes
+-- except our own uncommitted upload staging object.
+local lfs=require("libs/libkoreader-lfs")
+local ffi=require("ffi")
+require("ffi/posix_h")
+pcall(ffi.cdef,"int chmod(const char *path, unsigned int mode);")
+local B=require("readerxbackup")
+local C=require("readerxcloudcrypto")
+local sha=require("ffi/sha2")
+local json=require("json")
+local M={}
+local function mode(p)return lfs.symlinkattributes(p,"mode")end
+function M.validName(name)
+ if type(name)~="string" or #name>96 then return false end
+ return name:match("^koreader%-%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d%-%x+%.zip$")~=nil
+     or name:match("^settings%-%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d%-%x+%.zip$")~=nil
+end
+function M.config(url,user)
+ assert(type(url)=="string" and #url<=1024 and not url:find("[%c%s\\?#]"),"HTTPS WebDAV collection URL required")
+ local authority,path=url:match("^https://([^/]+)(/.*)$")
+ if not authority then authority=url:match("^https://([^/]+)$");path="/" end
+ assert(authority,"HTTPS WebDAV collection URL required")
+ local host,port=authority:match("^([%w%.%-]+):(%d+)$")
+ host=host or authority:match("^([%w%.%-]+)$")
+ assert(host and host:find("%.") and not host:match("^%d+%.%d+%.%d+%.%d+$"),"use a DNS hostname with a valid HTTPS certificate")
+ assert(not port or tonumber(port)>=1 and tonumber(port)<=65535,"invalid HTTPS port")
+ assert(not path:find("//",1,true),"invalid collection path")
+ assert(type(user)=="string" and #user<=256 and not user:find("[%c:]"),"invalid WebDAV username")
+ return {url="https://"..authority:lower()..path:gsub("/+$","").."/",host=host:lower(),user=user}
+end
+-- Separate config file outside backup whitelist. Only endpoint and username.
+local function configPath(roots)return roots.data.."/readerx-cloud.json"end
+function M.load(roots)
+ local p=configPath(roots)
+ if mode(p)~="file" then return nil end
+ local f=io.open(p,"rb");if not f then return nil end
+ local s=f:read(4096);f:close()
+ local ok,c=pcall(function()local x=json.decode(s);return M.config(x.url,x.user)end)
+ return ok and c or nil
+end
+function M.save(roots,url,user)
+ local c=M.config(url,user);local p=configPath(roots)
+ assert(not mode(p) or mode(p)=="file","unsafe cloud config")
+ assert(not mode(p..".part"),"unsafe cloud config temporary file")
+ local f=assert(io.open(p..".part","wb"));local ok=f:write(json.encode{url=c.url,user=c.user});local closed=f:close()
+ if not ok or not closed then os.remove(p..".part");error("cloud config write failed") end
+ pcall(ffi.C.chmod,p..".part",384)
+ if not os.rename(p..".part",p) then os.remove(p..".part");error("cloud config rename failed") end
+ return c
+end
+local function matches(host,name)
+ name=name:lower()
+ return name==host or (name:sub(1,2)=="*." and host:match("^[^.]+%.(.+)$")==name:sub(3))
+end
+function M.request(c,password,method,suffix,headers,source,sink)
+ assert(type(password)=="string" and #password<=2048 and not password:find("%z"),"invalid WebDAV password")
+ assert(not suffix or suffix:match("^[%w%.%-]+$"),"unsafe remote filename")
+ local https=require("ssl.https");local http=require("socket.http")
+ assert(not http.PROXY,"HTTP proxy not supported for cloud backups")
+ local old=https.TIMEOUT;https.TIMEOUT=30
+ local n=0;local deadline=os.time()+1800
+ local ok,a,b=pcall(function()
+  local tcp=https.tcp{verify="peer",cafile=require("readerxupdater").caFile(),protocol="any",
+      options={"all","no_sslv2","no_sslv3","no_tlsv1","no_tlsv1_1"}}
+  headers=headers or {};headers["User-Agent"]="ReaderX-Cloud";headers["Accept-Encoding"]="identity"
+  return http.request{url=c.url..(suffix or ""),method=method,redirect=false,user=c.user,password=password,headers=headers,
+   create=function()
+    local conn=tcp();local connect=conn.connect
+    conn.connect=function(self,host,port)
+     assert(host:lower()==c.host,"unexpected HTTPS host")
+     local connected,err=connect(self,host,port)
+     if not connected then self:close();return nil,err end
+     local cert=assert(self:getpeercertificate(),"missing peer certificate")
+     local san=cert:extensions()["2.5.29.17"];local valid=false
+     for _,name in ipairs(san and san.dNSName or {}) do if matches(c.host,name) then valid=true;break end end
+     if not valid then self:close();error("TLS hostname mismatch") end
+     return connected
+    end
+    return conn
+   end,
+   source=source and function()
+    assert(os.time()<=deadline,"cloud transfer time limit")
+    return source()
+   end or nil,
+   sink=function(chunk,err)
+    assert(os.time()<=deadline,"cloud transfer time limit")
+    if chunk then n=n+#chunk;assert(n<=C.MAX+52,"cloud response too large") end
+    if sink then return sink(chunk,err) end
+    assert(n<=1024*1024,"cloud response too large");return 1
+   end}
+ end)
+ https.TIMEOUT=old
+ -- Do not propagate raw URLs, credentials, response bodies or TLS internals.
+ assert(ok and a and tonumber(b),"HTTPS connection or certificate verification failed")
+ return tonumber(b)
+end
+local function expect(code,...)
+ for _,x in ipairs{...} do if code==x then return end end
+ error("WebDAV HTTP "..tostring(code),0)
+end
+function M.list(c,password)
+ local body='<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>'
+ local chunks,n={},0;local sent=false
+ expect(M.request(c,password,"PROPFIND",nil,{["Depth"]="1",["Content-Type"]="application/xml",["Content-Length"]=#body},function()
+  if not sent then sent=true;return body end
+ end,function(b)
+  if b then n=n+#b;assert(n<=2*1024*1024,"cloud catalog too large");chunks[#chunks+1]=b end;return 1
+ end),207)
+ local rows,seen={},{}
+ local xml=table.concat(chunks)
+ for href in xml:gmatch("<[%w_:%.-]*href%s*[^>]*>([^<]+)</[%w_:%.-]*href%s*>") do
+  local name=href:match("/([^/]+)%.rxcloud$") or href:match("^([^/]+)%.rxcloud$")
+  if M.validName(name) and not seen[name] then seen[name]=true;rows[#rows+1]=name;assert(#rows<=1000,"cloud catalog limit")end
+ end
+ table.sort(rows,function(a,b)
+  local x,y=a:match("%-(%d+%-%d+)%-"),b:match("%-(%d+%-%d+)%-")
+  if x==y then return a>b end;return x>y
+ end)
+ return rows
+end
+local function digest(path)
+ local f=assert(io.open(path,"rb"));local h=sha.sha256();local n=0
+ while true do local b=f:read(65536);if not b then break end;n=n+#b;h(b) end
+ f:close();return h(),n
+end
+function M.work(roots)
+ return B.folder(roots).."/cloud-"..require("readerxdevice").newId()
+end
+function M.cleanup(work)
+ for _,s in ipairs{".encrypted.part",".plain.part"} do
+  if mode(work..s)=="file" then os.remove(work..s) end
+ end
+end
+local function kind(name,m)
+ return (name:match("^settings%-")~=nil)==(m.compact==true)
+end
+function M.upload(roots,c,password,key,name,work)
+ assert(M.validName(name),"invalid archive name")
+ local path=B.folder(roots).."/"..name;local m=B.inspect(path);assert(kind(name,m),"archive type mismatch")
+ local encrypted=work..".encrypted.part";local remote=name..".rxcloud";local stage=remote.."-"..require("readerxdevice").newId()..".part"
+ local input;local staged=false
+ local ok,result=pcall(function()
+  C.transform(path,encrypted,key,name,true)
+  local hash,size=digest(encrypted)
+  input=assert(io.open(encrypted,"rb"))
+  expect(M.request(c,password,"PUT",stage,{["Content-Length"]=size,["Content-Type"]="application/octet-stream",["If-None-Match"]="*"},function()return input:read(65536)end),200,201,204)
+  staged=true;input:close();input=nil
+  local h=sha.sha256();local n=0
+  expect(M.request(c,password,"GET",stage,nil,nil,function(b)if b then n=n+#b;assert(n<=size,"upload verification size mismatch");h(b)end;return 1 end),200)
+  assert(n==size and h()==hash,"cloud upload verification failed")
+  expect(M.request(c,password,"MOVE",stage,{["Destination"]=c.url..remote,["Overwrite"]="F"}),201,204)
+  staged=false
+  return name
+ end)
+ if input then input:close() end
+ if staged then pcall(M.request,c,password,"DELETE",stage) end
+ M.cleanup(work)
+ if not ok then error(result,0) end
+ return result
+end
+function M.download(roots,c,password,key,name,work)
+ assert(M.validName(name),"invalid archive name")
+ local encrypted=work..".encrypted.part";local plain=work..".plain.part";local output
+ local ok,result=pcall(function()
+  assert(not mode(encrypted),"unsafe temporary path")
+  output=assert(io.open(encrypted,"wb"));pcall(ffi.C.chmod,encrypted,384)
+  expect(M.request(c,password,"GET",name..".rxcloud",nil,nil,function(b)
+   if b then assert(output:write(b))end;return 1
+  end),200)
+  assert(output:close());output=nil
+  C.transform(encrypted,plain,key,name,false)
+  assert(kind(name,B.inspect(plain)),"archive type mismatch")
+  local dest=B.folder(roots).."/"..name
+  if mode(dest) then
+   assert(mode(dest)=="file" and digest(dest)==digest(plain),"local archive name collision")
+  else
+   local fd=ffi.C.open(plain,ffi.C.O_RDONLY);assert(fd>=0,"cannot sync archive")
+   local rc=ffi.C.fsync(fd);ffi.C.close(fd);assert(rc==0,"cannot sync archive")
+   assert(os.rename(plain,dest),"cannot publish downloaded archive")
+  end
+  return name
+ end)
+ if output then output:close() end
+ M.cleanup(work)
+ if not ok then error(result,0) end
+ return result
+end
+return M

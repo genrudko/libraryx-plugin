@@ -1,0 +1,85 @@
+ReaderX Suite 1.1.0-beta.24
+
+Native UI and loopback tests (final matrix):
+RUN /home/admin/work/readerx-suite-1.1/qa/beta24-sync-600x800-reader.OdpKbk
+PASS real quick button: older far XPointer beats newer nearer; no dialog; radio off after jump; undo checkpoint
+PASS local farther: no rollback despite remote timestamp
+PASS invalid exact pointer falls back to validated fractional progress
+PASS invalid or unauthorized results do not move reader; indicator error
+PASS cancelled asynchronous pull does not apply late result
+PASS ordinary receive retains native result card; no unexpected server writes
+PASS TOTAL 6
+RUN /home/admin/work/readerx-suite-1.1/qa/beta24-cloud-600x800-reader.cGweAH
+PASS cloud menu, endpoint form and contextual help through actual taps
+PASS compact cloud create via real encrypted background transfer
+PASS full cloud backup via actual UI, including installed plugins and fonts
+PASS cloud full archive downloaded, decrypted and inspected; native restore mode selection
+PASS TOTAL 4
+RUN /home/admin/work/readerx-suite-1.1/qa/beta24-cloud-1236x1648-fm.b2ikeu
+PASS cloud menu, endpoint form and contextual help through actual taps
+PASS compact cloud create via real encrypted background transfer
+PASS FileManager without document: cloud list and verified download to restore screen
+PASS TOTAL 3
+
+Regression:
+PASS farthest exact XPointer, timestamp independence, validated aliases, no rollback, invalid records, scroll and PDF page
+ReaderX sync observer: callbacks, current-book isolation, aliases, queue, multi-server, timeout, restore PASS
+ReaderX beta9 periodic and energy control PASS checks=48
+PASS Android helper quiet push/pull, manual settings fallback, resume, timeout, cancellation
+PASS macro waits for observed radio off; failure/timeout/suspend stop chain
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+PASS full backup verified manifest, settings, fonts, three plugins, WAL, excludes cache/shm, staged recovery, safety archive, corruption refusal
+PASS unsafe paths, case collisions and out-of-scope plugins rejected before extraction
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+PASS compact manifest isolation, exact restore, compact safety copy, queue/index/code retained, full backup retention
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+PASS literal settings parser roundtrip and nonliteral rejection; no evaluation of archived code
+PASS portable transfer preserves local names/IDs incl .old, queue, installed plugins; imports account and settings
+PASS exact recovery restores archive identity/queue/code
+PASS new device does not import identity or source outgoing queue
+PASS local identity fallback and refusal if unrecoverable
+PASS portable restore rejects executable settings without side effects
+
+Cloud protocol and crypto unit tests:
+has monolibtic? no (libs/libkoreader-monolibtic.so: cannot open shared object file: No such file or directory)
+lib_search_path: libs/?
+lib_basic_format: lib%s.so
+lib_version_format: lib%s.so.%s
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.load: rt.so.1 (RTLD_GLOBAL)
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+ffi.findlib: crypto [57]
+ffi.load: libs/libcrypto.so.57
+PASS encryption roundtrip, wrong key, filename binding, tampered tag, no configuration in archive
+ffi.findlib: archive [13]
+ffi.load: libs/libarchive.so.13
+PASS HTTPS WebDAV actual auth/list/PUT/GET/verify/MOVE, duplicate protection, full and compact download, validated restore stages, TLS hostname rejection
+
+Independent Python AESGCM/PBKDF2: compact and full archive decrypted byte-identically against native ZIPs.
+Initial native full cloud snapshot failed with source grew during backup while parent timers ran; fixed by creating verified local archive in same UI tick as flush and forking only encryption/network. Native matrix passed after fix. Tests use synthetic servers; physical Kindle and Onyx, real cloud providers not qualified.

@@ -114,7 +114,7 @@ function Bridge:runOperationCallback(op,callback,...)
         end
     end
     local raw_next
-    if op.kind=="pull" and has_ui then
+    if op.kind=="pull" and has_ui and not op.farthest then
         raw_next=rawget(ui,"nextTick")
         local nextTick=ui.nextTick
         ui.nextTick=function(manager,fn,...)
@@ -142,7 +142,7 @@ function Bridge:runOperationCallback(op,callback,...)
         end
     end
     local good,result=pcall(callback,...)
-    if op.kind=="pull" and has_ui then ui.nextTick=raw_next end
+    if op.kind=="pull" and has_ui and not op.farthest then ui.nextTick=raw_next end
     if op.quiet and type(notice)=="function" then owner.scheduleClientNoticesRefresh=raw_notice end
     if op.quiet and type(queue)=="function" and has_ui then owner.queueForServer=raw_queue end
     return good,result
@@ -217,7 +217,7 @@ function Bridge:isBusy()
     return self.operation~=nil or next(self.pending)~=nil
 end
 function Bridge:completePush(op,reason)
-    if op.finished or (not reason and (not op.launched or op.pending>0)) then return end
+    if op.finished or (not reason and (not op.launched or op.pending>0 or op.waiting)) then return end
     op.finished=true
     op.cancelled=reason~=nil
     if op.cancelled and op.kind=="pull" and op.pull_status and self.owner.pull_status==op.pull_status then
@@ -254,13 +254,35 @@ end
 function Bridge:pull(done,quiet)
     if self.closed or self:isBusy() or self.owner.auto_pull_in_flight
         or call(self.owner,"canManualSync")~=true or type(self.owner.pullAll)~="function" then return false end
-    local op={expected={},results={},successes={},pending=0,done=done,kind="pull",quiet=quiet}
+    if quiet and type(self.owner.readerXQuietPull)~="function" then return false end
+    local op={expected={},results={},successes={},pending=0,done=done,kind="pull",quiet=quiet,farthest=quiet,waiting=quiet}
     for _,server in ipairs(call(self.owner.store,"getEnabledServers") or {}) do op.expected[server.id]=true end
     if next(op.expected)==nil then return false end
     self.deferred_pull=nil
+    self.last_quiet_pull=nil
     self.operation=op;self.capture=op
-    local good=pcall(self.owner.pullAll,self.owner,not quiet)
-    if not quiet then op.pull_status=self.owner.pull_status end
+    local good
+    if quiet then
+        local doc=self.owner.ui and self.owner.ui.document
+        good=pcall(self.owner.readerXQuietPull,self.owner,function(results)
+            if self.closed or op.cancelled or op.finished then return end
+            local ok,state=pcall(function()
+                if not doc or self.owner.ui.document~=doc or self.owner.preview then return "unavailable" end
+                local any=false;for _,r in ipairs(results) do if r.ok then any=true end end
+                if not any then return "no_remote" end
+                return require("readerxfarthest").apply(self.owner,results)
+            end)
+            self.last_quiet_pull=ok and state or "not_applied"
+            op.waiting=false
+            local failed=self.last_quiet_pull=="unavailable" or self.last_quiet_pull=="no_valid_position" or self.last_quiet_pull=="not_applied"
+            if failed then self.identity_error=true end
+            self:changed()
+            self:completePush(op,failed and "pull_apply_error" or nil)
+        end)
+    else
+        good=pcall(self.owner.pullAll,self.owner,true)
+        op.pull_status=self.owner.pull_status
+    end
     self.capture=nil;op.launched=true
     self:completePush(op,not good and "pull_error" or nil)
     return true

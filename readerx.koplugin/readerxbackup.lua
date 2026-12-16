@@ -247,7 +247,7 @@ local function writeEntry(w,f)
         local hash=sha.sha256();local size=0
         while true do
             local b=input:read(65536);if not b then break end
-            size=size+#b;assert(size<=f.size,"source grew during backup")
+            size=size+#b;assert(size<=f.size,"source grew during backup: "..f.name)
             hash(b);assert(lib.archive_write_data(w.archive,b,#b)==#b,"short ZIP write")
         end
         assert(size==f.size and hash()==f.sha256,"source changed: "..f.name)
