@@ -1,0 +1,60 @@
+RUN /home/admin/work/readerx-suite-1.1/qa/run-600x800.BL7UKU
+PASS native settings composer enables layout
+PASS immersive layout reserves zero margins; profile undo restores exact config
+PASS named profile capture, JSON export/import and undo
+PASS native Dispatcher profile slot executes a real registered action
+PASS native macro configuration and sequential execution
+PASS macro executed and terminated; quick-panel action exists
+PASS actual indexed library shelves and series
+PASS network catalog uses native OPDS UI and real loopback search/download
+PASS sync center journal captures an exact pre-apply XPointer
+PASS native remote application changes position and records history
+PASS checkpoint and restore return original position
+PASS restored position and persisted journal
+PASS compact backup, verified manifest, no index/code and redacted report
+PASS TOTAL 13
+RUN /home/admin/work/readerx-suite-1.1/qa/run-1236x1648.q9ji6O
+PASS native settings composer enables layout
+PASS immersive layout reserves zero margins; profile undo restores exact config
+PASS named profile capture, JSON export/import and undo
+PASS native Dispatcher profile slot executes a real registered action
+PASS native macro configuration and sequential execution
+PASS macro executed and terminated; quick-panel action exists
+PASS actual indexed library shelves and series
+PASS network catalog uses native OPDS UI and real loopback search/download
+PASS sync center journal captures an exact pre-apply XPointer
+PASS native remote application changes position and records history
+PASS checkpoint and restore return original position
+PASS restored position and persisted journal
+PASS compact backup, verified manifest, no index/code and redacted report
+PASS TOTAL 13
+RUN /home/admin/work/readerx-suite-1.1/qa/run-800x600.z6XJPG
+PASS native settings composer enables layout
+PASS immersive layout reserves zero margins; profile undo restores exact config
+PASS named profile capture, JSON export/import and undo
+PASS native Dispatcher profile slot executes a real registered action
+PASS native macro configuration and sequential execution
+PASS macro executed and terminated; quick-panel action exists
+PASS actual indexed library shelves and series
+PASS network catalog uses native OPDS UI and real loopback search/download
+PASS sync center journal captures an exact pre-apply XPointer
+PASS native remote application changes position and records history
+PASS checkpoint and restore return original position
+PASS restored position and persisted journal
+PASS compact backup, verified manifest, no index/code and redacted report
+PASS TOTAL 13
+RUN /home/admin/work/readerx-suite-1.1/qa/run-1648x1236.9Aj7CY
+PASS native settings composer enables layout
+PASS immersive layout reserves zero margins; profile undo restores exact config
+PASS named profile capture, JSON export/import and undo
+PASS native Dispatcher profile slot executes a real registered action
+PASS native macro configuration and sequential execution
+PASS macro executed and terminated; quick-panel action exists
+PASS actual indexed library shelves and series
+PASS network catalog uses native OPDS UI and real loopback search/download
+PASS sync center journal captures an exact pre-apply XPointer
+PASS native remote application changes position and records history
+PASS checkpoint and restore return original position
+PASS restored position and persisted journal
+PASS compact backup, verified manifest, no index/code and redacted report
+PASS TOTAL 13

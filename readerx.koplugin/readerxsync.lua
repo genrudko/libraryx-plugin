@@ -81,6 +81,7 @@ function Bridge:finish(t,ok,status,body)
             self.sent[t.server]={id=t.id,state=result,progress=t.progress,document=t.document}
         end
     end
+    if self.onResult then pcall(self.onResult,t,result,status,body) end
     self:changed()
 end
 -- Scope quiet behavior to the native callbacks of this operation, never
@@ -169,6 +170,7 @@ function Bridge:wrapClient(client,server)
                 local progress=push and type(value)=="table" and value.progress or nil
                 local good,token=pcall(me.start,me,server,doc,push and "push" or "pull",progress)
                 if not good or not token then return original(c,username,userkey,value,callback,...) end
+                if push and type(value)=="table" then token.percentage=value.percentage end
                 local op=me.capture
                 if op and op.kind~=(push and "push" or "pull") then op=nil end
                 if op and op.expected[server.id] then op.pending=op.pending+1;token.operation=op
@@ -276,6 +278,7 @@ function Bridge:state()
             self.pending[id]=nil
             local prev=self.last[t.server]
             if not prev or t.id>=prev.id then self.last[t.server]={id=t.id,state="error",document=t.document} end
+            if self.onResult then pcall(self.onResult,t,"error",nil,nil) end
         end
     end
     for _,t in pairs(self.pending) do
@@ -315,7 +318,7 @@ function M.attach(owner,notify,opts)
     if not owner or owner.PLUGIN_VERSION~="0.2.0.7" or type(owner.newClient)~="function" then return nil end
     opts=opts or {}
     local b=setmetatable({owner=owner,notify=notify,raw=rawget(owner,"newClient"),
-        now=opts.now or os.time,decode=opts.decode or require("json").decode,pending={},last={},sent={},seq=0},Bridge)
+        now=opts.now or os.time,decode=opts.decode or require("json").decode,onResult=opts.onResult,pending={},last={},sent={},seq=0},Bridge)
     local original=owner.newClient
     b.wrapper=function(o,server,...)
         local client=original(o,server,...)

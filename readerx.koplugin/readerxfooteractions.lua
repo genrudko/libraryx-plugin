@@ -14,6 +14,8 @@ end
 function M.resolve(actions,gesture,g,p)
     if not p or p.y<g.h-g.footer or p.y>=g.h-g.bottom_edge then return end
     if gesture~="tap" and gesture~="hold" then return end
-    return actions[(p.y<=g.h-g.footer+g.text_y and "ruler_" or "status_")..gesture]
+    if g.ruler_visible==false and g.status_visible==false then return end
+    local ruler=g.status_visible==false or (g.ruler_visible~=false and p.y<=g.h-g.footer+g.text_y)
+    return actions[(ruler and "ruler_" or "status_")..gesture]
 end
 return M

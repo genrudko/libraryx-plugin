@@ -1,0 +1,62 @@
+settings_center_qa 600x800
+PASS native entry opens one full-screen settings surface
+PASS sync setting apply, cancel and outside return to exact parent
+PASS Wi-Fi policy and native auto-sync save without leaving section
+PASS Deluxe-Sync conflict strategy and external server return
+PASS layout scale and switches remain in place
+PASS page preview returns to same settings without turning page
+PASS native font and four text margins use same surface
+PASS all semantic style controls and scoped draft application
+PASS unsaved style exit is explicit and cancellation preserves exact editor
+PASS zone diagram assignment returns directly to originating diagram
+PASS asymmetric zone dimensions apply and outside cancel remain in same page
+PASS quick editor categories cover every supported action exactly once
+PASS row editing returns to row and preserves page; move across rows
+PASS quick appearance, actual panel preview and preserved layout
+PASS named profiles saved through native input, list returns to same screen
+PASS archive creation and review preserve navigation; destructive reset cancel
+PASS page navigation retains selected list location after returning
+PASS exit and direct shortcut preserve settings, no stray modal
+PASS TOTAL 18
+settings_center_qa 1236x1648
+PASS native entry opens one full-screen settings surface
+PASS sync setting apply, cancel and outside return to exact parent
+PASS Wi-Fi policy and native auto-sync save without leaving section
+PASS Deluxe-Sync conflict strategy and external server return
+PASS layout scale and switches remain in place
+PASS page preview returns to same settings without turning page
+PASS native font and four text margins use same surface
+PASS all semantic style controls and scoped draft application
+PASS unsaved style exit is explicit and cancellation preserves exact editor
+PASS zone diagram assignment returns directly to originating diagram
+PASS asymmetric zone dimensions apply and outside cancel remain in same page
+PASS quick editor categories cover every supported action exactly once
+PASS row editing returns to row and preserves page; move across rows
+PASS quick appearance, actual panel preview and preserved layout
+PASS named profiles saved through native input, list returns to same screen
+PASS archive creation and review preserve navigation; destructive reset cancel
+PASS page navigation retains selected list location after returning
+PASS exit and direct shortcut preserve settings, no stray modal
+PASS TOTAL 18
+footer_gestures_qa 600x800
+PASS actual native touch zones: ruler/status hold, release, configurable tap, no-op, progress jump and text outside footer
+footer_gestures_qa 1236x1648
+PASS actual native touch zones: ruler/status hold, release, configurable tap, no-op, progress jump and text outside footer
+library_settings_suite_qa 600x800
+PASS complete LibraryX settings in unified ReaderX routes; persisted switches and density
+PASS library standalone settings entry uses shared view
+PASS no-book library controller; back returns to host
+library_settings_suite_qa 1236x1648
+PASS complete LibraryX settings in unified ReaderX routes; persisted switches and density
+PASS library standalone settings entry uses shared view
+PASS no-book library controller; back returns to host
+settings_libraryx_qa 600x800
+PASS unified settings open and close with released LibraryX 2.0.0
+PASS ReaderX library action opens actual LibraryX catalog
+PASS settings reopen after library without stale view
+PASS TOTAL 3
+settings_libraryx_qa 1236x1648
+PASS unified settings open and close with released LibraryX 2.0.0
+PASS ReaderX library action opens actual LibraryX catalog
+PASS settings reopen after library without stale view
+PASS TOTAL 3

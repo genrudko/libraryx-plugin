@@ -115,6 +115,7 @@ function C:quickCategories(z)
   {key="screen",label=self:t("Экран и оформление","Screen and appearance"),actions={"rotate_left","rotate_right","rotate_180","orientation","night_mode","frontlight","light_toggle","full_refresh","font_bigger","font_smaller","visual_styles"}},
   {key="sync",label=self:t("Синхронизация и сеть","Sync and network"),actions={"deluxe_push","deluxe_pull","deluxe_auto","energy_sync_progress","energy_sync_pull","wifi_toggle","sync_settings","backup_settings"}},
   {key="menu",label=self:t("Меню и настройки","Menus and settings"),actions={"main_menu","reading_settings","readerx_settings","edit_panel"}},
+  {key="extensions",label=self:t("Режимы и дополнительные действия","Modes and extra actions"),actions={"reading_modes","current_series","native_slot_1","native_slot_2","native_slot_3","native_slot_4","macro_1","macro_2","macro_3","macro_4"}},
  }
  local seen={}
  for _,g in ipairs(groups) do for _,a in ipairs(g.actions) do seen[a]=true end end
@@ -222,10 +223,12 @@ function C:page(frame,v)
   nav("zones",t("Зоны касания","Tap zones"),"zones",nil,t("Назначения, размеры, проверка","Assignments, sizes, test"),z~=nil,nil,"settings_zones")
   nav("quick",t("Быстрая панель","Quick panel"),"quick",nil,t("Кнопки, ряды, внешний вид","Buttons, rows and appearance"),z~=nil,nil,"settings_quick")
   nav("sync",t("Синхронизация","Synchronization"),"sync",nil,t("Автоматический обмен, Wi-Fi, серверы","Auto-sync, Wi-Fi, servers"),nil,nil,"settings_sync")
+  nav("reading_modes",t("Режимы чтения","Reading modes"),"reading_modes",nil,t("Комплексные профили интерфейса и управления","Whole-reading profiles"),nil,nil,"settings_profiles")
   nav("profiles",t("Профили и обслуживание","Profiles and maintenance"),self:integratedStyles() and "profiles" or "full_backup",nil,t("Сохранение, архивы, сброс","Save, archives, reset"),nil,nil,"settings_profiles")
   if r.ui.libraryx then nav("libraryx",t("Библиотека LibraryX","LibraryX library"),"libraryx",nil,t("Каталог, папки, настройки библиотеки","Catalog, folders, library settings"),nil,nil,"library") end
+  nav("maintenance",t("Обслуживание и диагностика","Maintenance and diagnostics"),"maintenance",nil,t("Автобэкапы и отчёт без персональных данных","Automatic backups and redacted report"),nil,nil,"settings_profiles")
   nav("updates",t("Обновление ReaderX Suite","ReaderX Suite update"),"updates",nil,t("Проверить и установить весь комплект по Wi-Fi","Check and install the complete suite over Wi-Fi"),nil,nil,"settings_sync")
-  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.0.0-beta.21",nil,nil,"book_info")
+  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.1.0-beta.22",nil,nil,"book_info")
  elseif route=="libraryx" and r.ui.libraryx then
   title="LibraryX"
   local lx=r.ui.libraryx
@@ -357,6 +360,7 @@ function C:page(frame,v)
   choice("scale",t("Размер служебного текста","Status text size"),r.scale,{
    {key=80,label=t("Мелкий","Small")},{key=100,label=t("Обычный","Normal")},{key=130,label=t("Крупный","Large")}},
    function(x) r.scale=x;save("scale",x);r:freeText();if r.active then r:reflow() end end)
+  nav("bars",t("Конструктор колонтитулов","Bar composer"),"bars",nil,t("Элементы, порядок, видимость и разделители","Elements, order, visibility and separators"))
   nav("footer_actions",t("Нажатия на нижнюю панель","Footer gestures"),"footer_actions",nil,t("Тап и удержание на линейке и строке состояния","Tap and hold on ruler and status line"))
   nav("spacing",t("Отступы и поля колонтитулов","Header and footer spacing"),"spacing")
   toggle("subchapters",t("Отметки подглав на шкале","Subchapter ticks"),r.subchapter_ticks,function(x)
@@ -370,6 +374,49 @@ function C:page(frame,v)
   toggle("wifi_indicator",t("Wi-Fi","Wi-Fi"),r.show_wifi,function(x) r.show_wifi=x;save("show_wifi",x);r:refresh(true) end)
   toggle("sync_indicator",t("Состояние синхронизации","Sync status"),r.show_sync,function(x) r.show_sync=x;save("show_sync",x);r:refresh(true) end)
   action("layout_preview",t("Посмотреть страницу","Preview page"),function() v:enterPreview() end)
+ elseif route=="bars" or route=="bars_group" then
+  local B=require("readerxbars")
+  local c=B.normalize(r.bars)
+  local ru=self:t("ru","en")=="ru"
+  local function put() r:setBars(c);v:refresh() end
+  if route=="bars" then
+   title=t("Конструктор колонтитулов","Bar composer")
+   toggle("custom_bars",t("Собственная компоновка","Custom layout"),r.bars~=nil,function(on) r:setBars(on and c or nil) end,
+    t("Выключено — прежний интерфейс ReaderX","Off — original ReaderX layout"))
+   if r.bars then
+    toggle("bar_header",t("Верхняя строка","Header"),c.header,function(x)c.header=x;put()end)
+    toggle("bar_ruler",t("Линейка прогресса","Progress ruler"),c.ruler,function(x)c.ruler=x;put()end)
+    toggle("bar_status",t("Нижняя строка","Status line"),c.status,function(x)c.status=x;put()end)
+    choice("bar_separator",t("Разделитель","Separator"),c.separator,{{key="dot",label="·"},{key="space",label=t("Пробел","Space")},{key="bar",label="|"},{key="dash",label="—"}},function(x)c.separator=x;put()end)
+    for _,band in ipairs{{"upper",t("ВЕРХНЯЯ СТРОКА","HEADER")},{"lower",t("НИЖНЯЯ СТРОКА","FOOTER")}} do
+     section(band[2])
+     for i,label in ipairs{t("Слева","Left"),t("По центру","Center"),t("Справа","Right")} do
+      local names={}
+      for _,id in ipairs(c[band[1]][i]) do names[#names+1]=B.label(id,ru) end
+      nav(band[1]..i,label,"bars_group",{band=band[1],group=i},#names>0 and table.concat(names,", ") or t("Пусто","Empty"))
+     end
+    end
+    action("bar_preview",t("Посмотреть страницу","Preview page"),function()v:enterPreview()end)
+    action("bar_default",t("Вернуть исходную компоновку","Reset layout"),function()r:setBars(nil);v:refresh()end)
+   end
+  else
+   title=t("Элементы колонтитула","Bar elements")
+   local band,i=a.band,a.group;local group=c[band][i];local used={}
+   for _,g in ipairs(c[band]) do for _,id in ipairs(g) do used[id]=true end end
+   for j,id in ipairs(group) do
+    local n=j;local key=id
+    note("bar_element_"..n,B.label(key,ru))
+    if n>1 then action("bar_up_"..n,t("Выше / левее","Move earlier"),function()group[n],group[n-1]=group[n-1],group[n];put()end) end
+    if n<#group then action("bar_down_"..n,t("Ниже / правее","Move later"),function()group[n],group[n+1]=group[n+1],group[n];put()end) end
+    action("bar_remove_"..n,t("Убрать элемент","Remove element"),function()table.remove(group,n);put()end)
+   end
+   local options={}
+   for _,f in ipairs(B.fields) do if not used[f[1]] then options[#options+1]={key=f[1],label=B.label(f[1],ru)} end end
+   if #group<6 and #options>0 then action("bar_add",t("Добавить элемент","Add element"),function()
+    self:choice(v,t("Новый элемент","New element"),options,nil,function(id)group[#group+1]=id;put()end)
+   end) end
+   note("bar_help",t("Элемент можно использовать один раз в каждой строке. Недоступные данные скрываются.","Each item may occur once in each bar. Unavailable data is hidden."))
+  end
  elseif route=="footer_actions" then
   title=t("Нажатия на нижнюю панель","Footer gestures")
   local F=require("readerxfooteractions")
@@ -533,6 +580,7 @@ function C:page(frame,v)
     selected=z.profile.short[a.index],apply=selectAction})
   end
  elseif route=="quick" and z then
+  nav("action_extensions",t("Дополнительные действия и цепочки","Extended actions and sequences"),"action_extensions")
   title=t("Быстрая панель","Quick panel")
   section(t("РАСКЛАДКА · ВЫБЕРИ КНОПКУ","LAYOUT · SELECT A BUTTON"))
   rows[#rows+1]={kind="quickgrid",model=z.quick_model,config=z.quick_menu,path=z.path,
@@ -559,6 +607,43 @@ function C:page(frame,v)
   toggle("keep_empty",t("Показывать пустые позиции","Keep empty positions"),q.keep_empty,apply("keep_empty"))
   rows[#rows+1]={kind="quickgrid",model=z.quick_model,config=q,path=z.path,name=function(a2) return z:settingsQuickLabel(a2) end,choose=function(ri,ci) v:push("quick_cell",{row=ri,col=ci}) end}
   action("quick_preview",t("Предпросмотр на странице","Preview on page"),function() self:previewPanel(v) end)
+ elseif route=="action_extensions" or route=="macro_detail" then
+  local A=require("readerxactions")
+  if route=="action_extensions" then
+   title=t("Дополнительные действия","Extended actions")
+   section(t("ШТАТНЫЕ ДЕЙСТВИЯ KOREADER","NATIVE KOREADER ACTIONS"))
+   note("native_hint",t("Создай профиль в штатном меню KOReader. Одно действие выполняется сразу, несколько открываются как штатное быстрое меню.","Create a profile in KOReader's native menu. One action executes directly; multiple actions open the native quick menu."))
+   for i,name in ipairs(A.nativeSlots()) do
+    local n=i;local choices={{key="",label=t("Не назначено","Unassigned")}}
+    for _,c in ipairs(A.nativeChoices(r)) do choices[#choices+1]=c end
+    choice("native_slot_"..n,t("Действие ","Action ")..n,name,choices,function(x)A.setNative(n,x)end,nil,#choices>1 or name~="")
+   end
+   section(t("УПРАВЛЯЕМЫЕ ЦЕПОЧКИ","CONTROLLED SEQUENCES"))
+   for i,m in ipairs(A.macros()) do nav("macro_"..i,m.name or (t("Цепочка ","Sequence ")..i),"macro_detail",{index=i},t("Шагов: ","Steps: ")..#m.steps) end
+  else
+   local n=a.index;local m=A.macros()[n]
+   title=m.name or t("Цепочка ","Sequence ")..n
+   local function put()A.setMacro(n,m);v:refresh()end
+   action("macro_name",t("Название","Name"),function()
+    local d;d=require("ui/widget/inputdialog"):new{title=t("Название цепочки","Sequence name"),input=m.name or "",allow_newline=false,
+     buttons={{{text=t("Отмена","Cancel"),callback=function()UI:close(d)end},{text=t("Сохранить","Save"),is_enter_default=true,callback=function()
+      m.name=d:getInputText();UI:close(d);put()
+     end}}}}
+    UI:show(d);d:onShowKeyboard()
+   end)
+   for i,id in ipairs(m.steps) do
+    local j=i
+    note("macro_step_"..i,i..". "..A.stepLabel(id))
+    if i>1 then action("macro_up_"..i,t("Переместить выше","Move earlier"),function()m.steps[j],m.steps[j-1]=m.steps[j-1],m.steps[j];put()end)end
+    action("macro_remove_"..i,t("Убрать шаг","Remove step"),function()table.remove(m.steps,j);put()end)
+   end
+   if #m.steps<6 then action("macro_add",t("Добавить шаг","Add step"),function()
+    local c={};for _,f in ipairs(A.steps) do c[#c+1]={key=f[1],label=A.stepLabel(f[1])} end
+    self:choice(v,t("Новый шаг","New step"),c,nil,function(id)m.steps[#m.steps+1]=id;put()end)
+   end)end
+   note("macro_hint",t("Сон, библиотека и история завершают цепочку. Синхронизация продолжает цепочку только после подтверждения отправки и выключения Wi-Fi.","Sleep, library and history terminate the sequence. Sync continues only after acknowledged push and verified Wi-Fi off."))
+   action("macro_run",t("Выполнить","Run"),function()self:forceClose();A.runMacro(r,n)end,nil,#m.steps>0)
+  end
  elseif route=="quick_rows" and z then
   title=t("Ряды и позиции","Rows and positions")
   for ri,rr in ipairs(z.quick_menu.rows) do nav("row:"..ri,t("Ряд ","Row ")..ri,"quick_row",{row=ri},nil,nil,tostring(#rr)) end
@@ -780,10 +865,121 @@ function C:page(frame,v)
    {"idle","⊘",t("Нет результата в этом сеансе","No known result this session")},
   }
   for _,st in ipairs(states) do if st[1]==state then note("status",t("Текущий статус","Current status"),st[2].."  "..st[3]) end end
+  local p=Sync.find(r.ui)
+  local j=r.sync_journal
+  local function pct(n) return type(n)=="number" and string.format("%.1f%%",n*100) or "—" end
+  local function stamp(n) return type(n)=="number" and os.date("%Y-%m-%d %H:%M",n) or "—" end
+  local history=j and j:history() or {}
+  note("sync_device",t("Устройство","Device"),require("readerxdevice").get(G_reader_settings,Device.model))
+  if p then
+   local _,local_pct=p:getCurrentProgress()
+   note("local_progress",t("Локальная позиция","Local position"),pct(local_pct))
+   local queued=0
+   for _,q in ipairs(p.queue and p.queue:list() or {}) do
+    local srv=p.store:getServer(q.server_id)
+    if srv and r.sync_bridge and r.sync_bridge:matches(srv,q.document) then queued=queued+1 end
+   end
+   note("queued_count",t("Очередь текущей книги / всего","Book queue / total"),queued.." / "..tostring(p.queue and p.queue:count() or 0))
+   note("next_period",t("Следующая проверка таймера","Next periodic check"),stamp(r.sync_control.next_due))
+   local last_push,last_pull,last_applied
+   for _,e in ipairs(history) do
+    if e.state=="sent" and not last_push then last_push=e end
+    if e.state=="received" and not last_pull then last_pull=e end
+    if e.state=="applied" and not last_applied then last_applied=e end
+   end
+   note("last_push",t("Последняя подтверждённая отправка","Last acknowledged push"),last_push and (stamp(last_push.ts).." · "..pct(last_push.percent).." · "..last_push.server) or "—")
+   note("last_pull",t("Последнее получение","Last fetch"),last_pull and (stamp(last_pull.ts).." · "..pct(last_pull.percent).." · "..last_pull.server) or "—")
+   note("last_apply",t("Последнее применение","Last apply"),last_applied and (stamp(last_applied.ts).." · "..pct(last_applied.percent)) or "—")
+   nav("sync_history",t("История обмена этой книги","Book sync history"),"sync_history")
+   nav("sync_rollback",t("Возврат к позиции до обмена","Restore pre-sync position"),"sync_rollback",nil,nil,j~=nil and #j:checkpoints()>0)
+   if j and j.storage_error then note("journal_error",t("Журнал: запись не подтверждена","Journal: persistence not confirmed")) end
+   section(t("ВОЗМОЖНОСТИ СЕРВЕРОВ","SERVER CAPABILITIES"))
+   for i,srv in ipairs(p.store:getEnabledServers()) do
+    local caps={}
+    for _,f in ipairs{{"serverSupportsAnnotations",t("Аннотации","Annotations")},{"serverSupportsBookFeedback",t("Оценки","Ratings")},{"serverSupportsReadingStatistics",t("Статистика (отправка)","Statistics (upload)")},{"serverSupportsVocabulary",t("Словарь","Vocabulary")}} do
+     local good,value=pcall(function()return p[f[1]] and p[f[1]](p,srv)end)
+     if good and value then caps[#caps+1]=f[2] end
+    end
+    local server=srv
+    action("sync_server_"..i,tostring(srv.name or ("#"..i)),function()p:showServer(server)end,#caps>0 and table.concat(caps,", ") or t("Дополнительные возможности не подтверждены","Enhanced capabilities not confirmed"))
+   end
+  end
   action("refresh",t("Обновить статус","Refresh status"),function() v:refresh() end)
   section(t("ОБОЗНАЧЕНИЯ","LEGEND"))
   for _,st in ipairs(states) do note(st[1],st[2].."  "..st[3]) end
   note("hint",t("Статус отправки не подтверждает получение другим устройством.","Sent status does not confirm delivery to another device."))
+ elseif route=="sync_history" or route=="sync_rollback" then
+  local j=r.sync_journal
+  if route=="sync_history" then
+   title=t("История обмена","Sync history")
+   local states={sent=t("Отправлено","Sent"),received=t("Получено","Fetched"),empty=t("Нет позиции","Empty"),error=t("Ошибка","Error"),applied=t("Позиция применена","Applied"),restored=t("Локальный возврат","Restored locally")}
+   for i,e in ipairs(j and j:history() or {}) do
+    note("history_"..i,states[e.state] or e.state,os.date("%Y-%m-%d %H:%M",e.ts)..(e.percent and (" · "..string.format("%.1f%%",e.percent*100)) or "")..(e.server~="" and (" · "..e.server) or "")..(e.http and (" · HTTP "..e.http) or ""))
+   end
+   if #rows==0 then note("history_empty",t("Нет записей","No entries")) end
+  else
+   title=t("Возврат к позиции","Restore position")
+   for i,e in ipairs(j and j:checkpoints() or {}) do
+    local checkpoint=e
+    action("checkpoint_"..i,os.date("%Y-%m-%d %H:%M",e.ts)..(e.percent and (" · "..string.format("%.1f%%",e.percent*100)) or ""),function()
+     if r.sync_bridge and r.sync_bridge:isBusy() then return self:info(t("Дождись завершения обмена.","Finish synchronization first.")) end
+     self:confirm(t("Вернуть локальную позицию? Эта команда ничего не отправляет на сервер. Последующая автосинхронизация может отправить новую позицию.","Restore local position? This command sends nothing to the server. Later auto-sync may send the new position."),function()
+      if not j:restore(checkpoint.id,function(ok)self:info(ok and t("Позиция восстановлена","Position restored") or t("Точное восстановление не подтверждено","Exact restore not confirmed"));v:refresh()end) then
+       self:info(t("Позиция недоступна или книга изменилась.","Position unavailable or book changed."))
+      end
+     end)
+    end,e.location.kind=="page" and t("Страница (без масштаба PDF)","Page (not PDF zoom)") or t("Точная позиция текста","Exact text position"))
+   end
+   if #rows==0 then note("no_checkpoints",t("Нет доступных позиций","No available checkpoints")) end
+  end
+ elseif route=="reading_modes" or route=="reading_mode_new" or route=="reading_mode_detail" then
+  local M=require("readerxmodes")
+  local all=M.load(r)
+  local function apply(p)
+   self:confirm(t("Применить режим? Оформление книги и выбранные параметры будут изменены. Предыдущий режим можно восстановить.","Apply mode? The book appearance and selected settings will change. You can restore the previous mode."),function()
+    local ok=M.apply(r,p)
+    if not ok then self:info(t("Не удалось применить режим. Заверши синхронизацию и сохрани изменения оформления.","Could not apply mode. Finish syncing and save the style draft.")) end
+   end)
+  end
+  if route=="reading_modes" then
+   title=t("Режимы чтения","Reading modes")
+   section(t("ПРЕДУСТАНОВЛЕННЫЕ","PRESETS"))
+   for _,p in ipairs{{"normal",t("Обычное чтение","Normal")},{"night",t("Ночное чтение","Night")},{"onehand",t("Одной рукой","One-handed")},{"energy",t("Экономия заряда","Battery saving")},{"immersive",t("Погружение","Immersive")}} do
+    local id=p[1];action("mode_"..id,p[2],function()apply(M.preset(id,r))end)
+   end
+   section(t("МОИ РЕЖИМЫ","MY MODES"))
+   for i,p in ipairs(all) do nav("mode_custom_"..i,p.name,"reading_mode_detail",{index=i}) end
+   nav("mode_new",t("Сохранить текущие настройки","Save current settings"),"reading_mode_new",{groups={layout=true,typography=true,controls=true,energy=false,display=false}})
+   action("mode_undo",t("Вернуть предыдущий режим","Restore previous mode"),function()if not M.undo(r) then self:info(t("Нет доступного режима или сейчас нельзя применить.","No saved mode or currently unavailable."))end;v:refresh()end,nil,G_reader_settings:readSetting("readerx_mode_previous_v1")~=nil)
+   section(t("ПЕРЕНОС ПРОФИЛЕЙ","TRANSFER"))
+   action("mode_export",t("Экспорт режимов","Export modes"),function()
+    self:confirm(t("Записать файл профилей? Сетевые и аппаратные настройки не экспортируются.","Write profile file? Network and hardware settings are not exported."),function()
+     local ok,path=M.export(r);self:info(ok and path or t("Ошибка записи","Write error"))
+    end)
+   end,M.exportPath())
+   action("mode_import",t("Импорт режимов","Import modes"),function()local ok,n=M.import(r);self:info(ok and (t("Добавлено: ","Added: ")..n) or t("Не удалось прочитать файл","Could not read file"));v:refresh()end,M.exportPath())
+  elseif route=="reading_mode_new" then
+   title=t("Новый режим","New mode")
+   local groups=a.groups
+   for _,f in ipairs{{"layout",t("Колонтитулы и интерфейс","Bars and layout")},{"typography",t("Типографика и оформление книги","Typography and book style")},{"controls",t("Зоны и быстрая панель","Tap zones and quick panel")},{"energy",t("Энергетические настройки (локально)","Energy settings (local)")},{"display",t("Подсветка и ночной режим (локально)","Light and night mode (local)")}} do
+    local key=f[1];toggle("mode_scope_"..key,f[2],groups[key],function(x)groups[key]=x end)
+   end
+   action("mode_save",t("Сохранить под именем","Save named mode"),function()
+    if r.styles and r.styles.preview_active then return self:info(t("Сначала сохрани или отмени черновик оформления.","Save or discard the style draft first.")) end
+    local d;d=require("ui/widget/inputdialog"):new{title=t("Название режима","Mode name"),input="",allow_newline=false,
+     buttons={{{text=t("Отмена","Cancel"),callback=function()UI:close(d)end},{text=t("Сохранить","Save"),is_enter_default=true,callback=function()
+      if M.save(r,d:getInputText(),M.capture(r,groups)) then UI:close(d);v:back() else self:info(t("Проверь название, дубликаты и лимит 24 режима.","Check name, duplicates and 24-mode limit."))end
+     end}}}}
+    UI:show(d);d:onShowKeyboard()
+   end)
+  else
+   local p=all[a.index]
+   title=p and p.name or t("Режим удалён","Mode removed")
+   if p then
+    action("mode_apply",t("Применить","Apply"),function()apply(p.profile)end)
+    action("mode_delete",t("Удалить","Delete"),function()self:confirm(t("Удалить режим?","Delete mode?"),function()M.remove(r,a.index);v:back()end)end)
+   end
+  end
  elseif route=="profiles" and s then
   title=t("Профили и обслуживание","Profiles and maintenance")
   if self:styleReady() then
@@ -809,6 +1005,35 @@ function C:page(frame,v)
    action("reset_all",t("Сбросить общий профиль и книгу","Reset global and book style"),function()
     self:confirm(t("Удалить общий профиль и профиль этой книги? Именованные профили останутся.","Remove global and current book styles? Named profiles remain."),function() s:_clear_global_and_book() end)
    end)
+  end
+ elseif route=="maintenance" then
+  title=t("Обслуживание и диагностика","Maintenance and diagnostics")
+  local M=require("readerxmaintenance");local o=M.options()
+  note("compact_scope",t("Компактный бэкап","Compact backup"),t("Только настройки. Без книг, индекса, шрифтов, кода и очереди. Архив локальный, не зашифрован и может содержать учётные данные.","Settings only. No books, index, fonts, code or queue. Local unencrypted archive may contain credentials."))
+  toggle("before_update",t("Копия перед обновлением","Backup before update"),o.before,function(x)M.set("before",x)end)
+  for _,d in ipairs{{0,t("Отключено","Off")},{1,t("Каждый день","Daily")},{7,t("Раз в неделю","Weekly")},{30,t("Раз в месяц","Monthly")}} do
+   local n=d[1]
+   action("compact_days_"..n,(o.days==n and "✓ " or "")..d[2],function()
+    if n==0 then M.set("days",0);v:refresh() else self:confirm(t("Автоматически сохранять локальные незашифрованные настройки при чтении, без пробуждения устройства?","Automatically save local unencrypted settings while reading, without waking the device?"),function()M.set("days",n);v:refresh()end) end
+   end)
+  end
+  for _,n in ipairs{1,3,5,10} do local count=n;action("compact_keep_"..n,(o.keep==n and "✓ " or "")..t("Хранить ","Keep ")..n,function()M.set("keep",count);v:refresh()end) end
+  note("compact_last",t("Последняя копия","Last backup"),o.last>0 and os.date("%Y-%m-%d %H:%M",o.last) or "—")
+  action("compact_create",t("Создать копию сейчас","Create backup now"),function()self:confirm(t("Создать локальный незашифрованный архив настроек?","Create local unencrypted settings archive?"),function()
+   local ok,path=M.create(r);self:info(ok and path or t("Не удалось создать копию: ","Backup failed: ")..tostring(path));v:refresh()
+  end)end)
+  nav("compact_backups",t("Восстановить компактную копию","Restore compact backup"),"compact_backups")
+  section(t("ДИАГНОСТИКА","DIAGNOSTICS"))
+  action("diag_show",t("Проверить компоненты","Check components"),function()
+   local d=M.diagnostic(r);local rows={};for k,value in pairs(d) do rows[#rows+1]=k..": "..tostring(value) end;table.sort(rows);self:info(table.concat(rows,"\n"))
+  end)
+  action("diag_export",t("Сохранить диагностический отчёт","Save diagnostic report"),function()local ok,path=pcall(M.export,r);self:info(ok and path or t("Не удалось записать отчёт","Report write failed"))end,t("Без имён устройств, книг, адресов и токенов. Ничего не отправляется в сеть.","No device names, books, addresses or tokens. Nothing is uploaded."))
+ elseif route=="compact_backups" then
+  title=t("Компактные копии","Compact backups")
+  local B=require("readerxbackup");local ok,names=pcall(function()return B.listCompact(B.roots(r.ui.libraryx))end)
+  if not ok then note("error",t("Ошибка доступа","Access error")) else
+   if #names==0 then note("empty",t("Нет копий","No backups")) end
+   for i,name in ipairs(names) do nav("compact:"..i,name,"full_restore",{name=name,compact=true}) end
   end
  elseif route=="full_backup" then
   title=t("Полный бэкап KOReader","Full KOReader backup")
@@ -845,12 +1070,13 @@ function C:page(frame,v)
   title=t("Восстановление","Restore")
   local B=require("readerxbackup");local roots=B.roots(r.ui.libraryx)
   note("archive",a.name)
-  note("restore_warn",t("Только доверенные архивы","Trusted archives only"),t("Файлы настроек и плагинов будут заменены после выхода. Лишние файлы не удаляются. Сначала создаётся страховочный бэкап.","Settings and plugin files will be replaced after exit. Extra files remain. A safety backup is created first."))
+  if a.compact then note("restore_warn",t("Только доверенные архивы","Trusted archives only"),t("Будут заменены только файлы настроек из копии. Книги, плагины и очередь не заменяются. Создаётся страховочная копия.","Only archived settings files will be replaced. Books, plugins and queue remain. A safety copy is created.")) else note("restore_warn",t("Только доверенные архивы","Trusted archives only"),t("Файлы настроек и плагинов будут заменены после выхода. Лишние файлы не удаляются. Сначала создаётся страховочный бэкап.","Settings and plugin files will be replaced after exit. Extra files remain. A safety backup is created first.")) end
   local function restore(portable)
    if r.styles and r.styles.preview_active then return self:info(t("Сначала сохрани или отмени изменения оформления.","Save or discard style changes first.")) end
    if r.sync_bridge and r.sync_bridge:isBusy() then return self:info(t("Дождись завершения синхронизации.","Finish synchronization first.")) end
    local msg=portable and t("Перенести настройки? Имя и идентификаторы этой читалки сохраняются. Очередь отправки и код плагинов из архива не переносятся. Используй только свой доверенный бэкап.","Transfer settings? This reader keeps its name and identifiers. The archived outgoing queue and plugin code are not transferred. Use only your trusted backup.") or
     t("Восстановить архив вместе с идентификаторами и очередью? Только для восстановления этой же читалки. Используй только свой доверенный бэкап.","Restore the archive including identifiers and queue? Only for recovery of this same reader. Use only your trusted backup.")
+   if a.compact and not portable then msg=t("Восстановить настройки этой же читалки? Идентификаторы будут взяты из архива, очередь и код останутся. Используй только свой доверенный бэкап.","Restore settings of this same reader? IDs come from the archive; queue and code remain. Use only your trusted backup.") end
    self:confirm(msg,function()
     local ok,plan=pcall(B.prepare,roots,a.name,portable)
     if not ok then return self:info(t("Архив не восстановлен: ","Restore failed: ")..tostring(plan)) end
@@ -934,7 +1160,13 @@ function C:page(frame,v)
     return true
    end
    local function restart(plan)
-    r.ui:saveSettings();U.schedule(plan);self:forceClose()
+    r.ui:saveSettings()
+    local M=require("readerxmaintenance")
+    if M.options().before then
+     local good,why=M.create(r)
+     if not good then if plan.tx then U.discard(plan) end;error(t("Обновление отменено: не создан бэкап настроек. ","Update cancelled: settings backup failed. ")..tostring(why)) end
+    end
+    U.schedule(plan);self:forceClose()
     UI:nextTick(function()
      if Device:canRestart() then UI:broadcastEvent(Event:new("Restart"))
      else UI:broadcastEvent(Event:new("Exit",function() UI:quit(0) end)) end
@@ -968,7 +1200,7 @@ function C:page(frame,v)
   end
  elseif route=="about" then
   title=t("О ReaderX","About ReaderX")
-  note("version","ReaderX 1.0.0-beta.21",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("version","ReaderX 1.1.0-beta.22",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
   note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
   note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
  else

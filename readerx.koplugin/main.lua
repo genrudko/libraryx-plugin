@@ -10,6 +10,7 @@ local Font=require("ui/font")
 local Text=require("ui/widget/textwidget")
 local Event=require("ui/event")
 local Layout=require("readerxlayout")
+local Bars=require("readerxbars")
 local Sync=require("readerxsync")
 local SyncControl=require("readerxsynccontrol")
 local Network=require("ui/network/manager")
@@ -86,6 +87,8 @@ function R:init()
             else msg=l("Отправка не подтверждена: ","Push not confirmed: ")..tostring(success).."/"..tostring(total) end
             UI:show(require("ui/widget/infomessage"):new{text=msg,timeout=4})
         end}
+    local bars=setting("bars_v1")
+    self.bars=type(bars)=="table" and Bars.normalize(bars) or nil
     self.enabled=setting("enabled",true)
     self.scale=tonumber(setting("scale",100)) or 100
     self.scale=math.max(80,math.min(130,self.scale))
@@ -97,7 +100,14 @@ function R:init()
     if self.ui and self.ui.menu then self.ui.menu:registerToMainMenu(self);self.ui.menu.tab_item_table=nil end
 end
 function R:geometry()
-    return Layout.make(Screen:getWidth(),Screen:getHeight(),self.scale,self.spacing)
+    return Bars.geometry(Layout.make(Screen:getWidth(),Screen:getHeight(),self.scale,self.spacing),self.bars)
+end
+function R:setBars(config)
+    self.bars=config and Bars.normalize(config) or nil
+    if self.bars then save("bars_v1",self.bars)
+    else G_reader_settings:delSetting("readerx_bars_v1");G_reader_settings:flush() end
+    self:freeText()
+    if self.active then self:reflow();self:refresh(true) end
 end
 function R:freeText()
     for _,v in pairs(self.texts or {}) do v.widget:free() end
@@ -142,7 +152,7 @@ function R:data()
     local battery
     if Device:hasBattery() then battery=finite(safe(Device:getPowerDevice(),"getCapacity")) end
     return {title=props.title or props.display_title or self.ui.document.file:match("([^/]+)$"),
-        author=props.authors,progress=p/math.max(1,total),
+        author=props.authors,series=props.series,progress=p/math.max(1,total),
         page=p,total=total,chapter=chapter.title,chapter_page=chapter.current,
         chapter_total=chapter.count,battery=battery,
         clock=os.date("%H:%M"),decimal_comma=ru()}
@@ -150,6 +160,13 @@ end
 function R:paintHeader(bb,x,y)
     if not self.active then return end
     local g=self:geometry()
+    if g.header<=0 then return end
+    if self.bars then
+        local corner=g.px(24)
+        bb:paintRect(x+corner,y,g.w-2*corner,g.header,BB.COLOR_WHITE)
+        Bars.render(self,bb,x,y+g.top_edge,g,"upper",self:data())
+        return
+    end
     local props=self.ui.doc_props or {}
     local data=Layout.labels{title=props.title or props.display_title or self.ui.document.file:match("([^/]+)$"),author=props.authors}
     local corner=g.px(24)
@@ -214,22 +231,27 @@ function R:statusRefresh()
             -- Let UIManager repaint the reader and any overlapping modal in
             -- stack order; only request a physical refresh of the footer.
             local g=self:geometry()
-            UI:setDirty(self.ui,"ui",Geom:new{x=0,y=g.h-g.footer,w=g.w,h=g.footer})
+            if g.footer>0 then UI:setDirty(self.ui,"ui",Geom:new{x=0,y=g.h-g.footer,w=g.w,h=g.footer}) end
+            if self.bars and self.bars.header and g.header>0 then UI:setDirty(self.ui,"ui",Geom:new{x=0,y=0,w=g.w,h=g.header}) end
         end
     end)
 end
 function R:attachSync()
     if not self.sync_bridge then
         local owner=Sync.find(self.ui)
-        self.sync_bridge=Sync.attach(owner,function() self:statusRefresh() end)
+        self.sync_bridge=Sync.attach(owner,function() self:statusRefresh() end,{onResult=function(token,state,status,body)
+            if self.sync_journal then self.sync_journal:result(token,state,status,body) end
+        end})
         if self.sync_bridge then
             self.sync_identity=require("readerxidentity").attach(owner,function() return self.fb2_compat end,function()
                 self.sync_bridge.identity_error=true;self:statusRefresh()
             end)
+            self.sync_journal=require("readerxsyncjournal").attach(owner)
         end
     end
 end
 function R:detachSync()
+    if self.sync_journal then self.sync_journal:close();self.sync_journal=nil end
     if self.sync_control then self.sync_control:stop("closed") end
     if self.sync_bridge then self.sync_bridge:close();self.sync_bridge=nil end
     if self.sync_identity then self.sync_identity:close();self.sync_identity=nil end
@@ -270,6 +292,7 @@ R.onNetworkDisconnected=R.onNetworkConnected
 function R:paintFooter(bb,x,y)
     if not self.active then return end
     local g=self:geometry()
+    if g.footer<=0 then return end
     local top=y+g.h-g.footer
     bb:paintRect(x,top,g.w,g.footer,BB.COLOR_WHITE)
     local data=self:data()
@@ -277,6 +300,7 @@ function R:paintFooter(bb,x,y)
     local rx=x+g.margin;local rw=g.w-2*g.margin
     local ry=top+g.ruler_y
     local line=math.max(1,g.px(.65));local strong=BB.COLOR_BLACK
+    if g.ruler_visible~=false then
     bb:paintRect(rx,ry,rw,line,strong)
     -- Real chapter boundaries, not decorative equal intervals. Endpoints
     -- only for books without a usable TOC.
@@ -291,6 +315,9 @@ function R:paintFooter(bb,x,y)
     local marker=math.floor((rw-1)*Layout.progress(data.progress))
     if marker>0 then bb:paintRect(rx,ry-line,marker+1,line*3,BB.COLOR_BLACK) end
     bb:paintRect(rx+marker,ry-g.px(3),math.min(g.px(3),rw-marker),g.px(6)+line,BB.COLOR_BLACK)
+    end
+    if g.status_visible==false then return end
+    if self.bars then Bars.render(self,bb,x,top+g.text_y,g,"lower",data);return end
     local sync=self:statusIcon("sync",self:syncState(),g)
     local wifi=self:statusIcon("wifi",self:wifiState(),g)
     local gap=g.px(3)
@@ -339,6 +366,8 @@ function R:refresh(full)
     local top=UI:getTopmostVisibleWidget()
     if top~=self.ui then return end
     local g=self:geometry()
+    if self.bars and self.bars.header then UI:setDirty(self.ui,"ui",Geom:new{x=0,y=0,w=g.w,h=g.header}) end
+    if g.footer<=0 then return end
     UI:widgetRepaint(self.view.footer,0,0)
     UI:setDirty(nil,"ui",Geom:new{x=0,y=g.h-g.footer,w=g.w,h=g.footer})
 end
@@ -356,8 +385,8 @@ function R:activate()
             -- Stock footer preferences may be adjusted while ReaderX is on.
             -- Guarantee its reserved area even when native overlap was enabled.
             if f.reclaim_height then bottom=bottom+g.footer end
-            local topmargin=g.top_gap and g.header+g.top_gap or math.max(top,g.header+g.px(3))
-            local bottommargin=g.bottom_gap and g.footer+g.bottom_gap or math.max(bottom,g.footer)
+            local topmargin=g.header==0 and top or (g.top_gap and g.header+g.top_gap or math.max(top,g.header+g.px(3)))
+            local bottommargin=g.footer==0 and bottom or (g.bottom_gap and g.footer+g.bottom_gap or math.max(bottom,g.footer))
             return old(doc,left,topmargin,right,bottommargin)
         end
     end)
@@ -441,6 +470,7 @@ function R:scheduleClock()
             if self.active then
                 if Device:hasWifiToggle() then pcall(Network.queryNetworkState,Network) end
                 self:refresh(false);self:scheduleClock()
+                require("readerxmaintenance").maybe(self)
             end
         end
     end
@@ -491,6 +521,7 @@ function R:onReaderReady()
             self:attachSync()
             self.sync_control:baseline()
             self.sync_control:arm()
+            require("readerxmaintenance").maybe(self)
         end
         if not self.closed and self.zones and not self.legacy_zones then self.zones:ensurePriority() end
     end)
@@ -525,6 +556,7 @@ function R:onSuspend()
 end
 function R:onResume()
     self.suspended=false
+    UI:nextTick(function() if not self.closed then require("readerxmaintenance").maybe(self) end end)
     self.sync_control:arm()
     if self.android_bridge then self.sync_control:resumeAndroid();self:watchAndroidWifi() end
     if Device:hasWifiToggle() then pcall(Network.queryNetworkState,Network) end

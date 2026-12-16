@@ -24,6 +24,7 @@ function Control:online()
         and self.network:isOnline()
 end
 function Control:stopTimer()
+    self.next_due=nil
     if self.timer then self.ui:unschedule(self.timer);self.timer=nil end
 end
 function Control:arm()
@@ -31,8 +32,9 @@ function Control:arm()
     local minutes=self.reader.sync_interval
     if not minutes or minutes<=0 or self.reader.closed or self.reader.suspended then return end
     local me=self
+    self.next_due=(self.now or os.time)()+minutes*60
     self.timer=function()
-        me.timer=nil
+        me.timer=nil;me.next_due=nil
         me:periodic()
         me:arm()
     end
@@ -105,6 +107,31 @@ function Control:restoreHook(session)
         session.controller.onNetworkConnected=session.raw
     end
 end
+-- Optional completion callback for a user-defined macro. Never assume
+-- a requested radio shutdown has happened; require observed state.
+function Control:macroEnergyComplete(session,ok)
+    if not session.completion then return end
+    local done=session.completion;session.completion=nil
+    if not ok then done(false);return end
+    local tries=0
+    local function poll()
+        if self.reader.closed or self.reader.suspended then done(false);return end
+        local off
+        if self.android then
+            local state=self.android.bridgeStatus and self.android.bridgeStatus()
+            if state and state.authorized and state.state_known then off=state.enabled==false
+            elseif self.android.wifiEnabled then off=self.android.wifiEnabled()==false end
+        else
+            if self.network.queryNetworkState then pcall(self.network.queryNetworkState,self.network) end
+            off=self.network:isWifiOn()==false
+        end
+        if off then done(true);return end
+        tries=tries+1
+        if tries>=15 then done(false);return end
+        self.ui:scheduleIn(1,poll)
+    end
+    self.ui:scheduleIn(.3,poll)
+end
 function Control:finishEnergy(session,ok,success,total,reason)
     if self.energy~=session then return end
     self.energy=nil
@@ -134,8 +161,9 @@ function Control:finishEnergy(session,ok,success,total,reason)
     if not session.quiet and not self.reader.closed and not self.reader.suspended and (session.direction~="pull" or reason) then
         self.notify(ok,success,total,reason,session.direction)
     elseif self.reader.statusRefresh then self.reader:statusRefresh() end
+    self:macroEnergyComplete(session,ok)
 end
-function Control:energyPush(mode,direction)
+function Control:energyPush(mode,direction,completion)
     if not self:canEnergy() then return false end
     local b=self:bridge()
     direction=direction=="pull" and "pull" or "push"
@@ -143,7 +171,7 @@ function Control:energyPush(mode,direction)
     local quiet=periodic or mode=="manual_quiet"
     if quiet and not self:canQuietWifi() then return false end
     if periodic and self.network:isWifiOn() then return false end
-    local session={started_radio=not self.network:isWifiOn(),mode=mode,periodic=periodic,quiet=quiet,direction=direction}
+    local session={started_radio=not self.network:isWifiOn(),mode=mode,periodic=periodic,quiet=quiet,direction=direction,completion=completion}
     if periodic and self.captureWifiPreference then session.preference=self.captureWifiPreference() end
     self.connection_error_seq=nil
     self.energy=session
@@ -245,6 +273,7 @@ function Control:finishAndroid(session,ok,success,total,reason)
             end
         end)
     end
+    self:macroEnergyComplete(session,ok and direct_off and not closing)
 end
 function Control:pollAndroid(session)
     if self.android_session~=session then return end
@@ -268,12 +297,12 @@ function Control:pollAndroid(session)
     session.poll=function() self:pollAndroid(session) end
     self.ui:scheduleIn(1,session.poll)
 end
-function Control:androidEnergy(direction)
+function Control:androidEnergy(direction,completion)
     if not self.android or not self:canEnergy() then return false end
     local b=self:bridge()
     local capability=self.android.bridgeStatus and self.android.bridgeStatus()
     local session={direction=direction=="pull" and "pull" or "push",phase="connect",
-        deadline=(self.now or os.time)()+90,hooks={},
+        deadline=(self.now or os.time)()+90,hooks={},completion=completion,
         quiet=self.reader.energy_sync_mode=="quiet" and capability and capability.authorized==true}
     self.connection_error_seq=nil
     self.android_session=session

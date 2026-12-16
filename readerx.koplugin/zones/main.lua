@@ -102,6 +102,8 @@ for a,v in pairs(EXTRA) do QUICK_LABELS[a]={v[1],v[2]} end
 QUICK_LABELS.previous_page={"Previous page","Предыдущая страница"}
 QUICK_LABELS.next_page={"Next page","Следующая страница"}
 QUICK_LABELS.readerx_settings={"ReaderX settings","Настройки ReaderX"}
+QUICK_LABELS.reading_modes={"Reading modes","Режимы чтения"}
+QUICK_LABELS.current_series={"Current book series","Серия текущей книги"}
 local function quick_label(action)
     local values=QUICK_LABELS[action]
     return values and t(values[1],values[2]) or '?'
@@ -204,9 +206,15 @@ function CrossReaderZones:settingsActions()
     return ACTIONS
 end
 function CrossReaderZones:settingsQuickLabel(action)
-    return quick_label(action)
+    return require("readerxactions").label(self.readerx,action) or quick_label(action)
 end
 function CrossReaderZones:_quickAvailable(action)
+    local A=require("readerxactions")
+    local native=tonumber(action:match("^native_slot_(%d)$"));local macro=tonumber(action:match("^macro_(%d)$"))
+    if native then return A.nativeAvailable(self.readerx,native) end
+    if macro then return A.canRunMacro(self.readerx,macro) end
+    if action=="reading_modes" then return self.readerx~=nil end
+    if action=="current_series" then return self.ui.libraryx and type(self.ui.libraryx.openCurrentSeries)=="function" end
     if action=="readerx_settings" or action=="edit_panel" then return self.readerx and self.readerx.openSettings~=nil end
     if (action=="sync_settings" or action=="backup_settings") and self.readerx and self.readerx.openSettings then return true end
     if action=="deluxe_push" or action=="deluxe_pull" or action=="deluxe_auto" then return require("readerxsync").available(self.ui,action) end
@@ -369,6 +377,12 @@ function CrossReaderZones:_quickPanel(pos,edit)
 end
 
 function CrossReaderZones:_dispatch(action,pos)
+    local A=require("readerxactions")
+    local native=tonumber(action:match("^native_slot_(%d)$"));local macro=tonumber(action:match("^macro_(%d)$"))
+    if native then return A.runNative(self.readerx,native) end
+    if macro then return A.runMacro(self.readerx,macro) end
+    if action=="reading_modes" and self.readerx then return self.readerx:openSettings("reading_modes") end
+    if action=="current_series" and self.ui.libraryx and self.ui.libraryx.openCurrentSeries then return self.ui.libraryx:openCurrentSeries() end
     if self.readerx and self.readerx.openSettings then
         if action=="frontlight" and self.readerx.showLightDialog then return self.readerx:showLightDialog() end
         if action=="wifi_toggle" and self.readerx.toggleWifi then return self.readerx:toggleWifi() end

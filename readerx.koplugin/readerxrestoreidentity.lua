@@ -112,6 +112,24 @@ function M.merge(kind,source,local_settings)
     if kind=="reader" then
         source.device_id=local_settings.device_id
         source.readerx_device_name=local_settings.readerx_device_name
+        -- Journals and undo state are local to the physical device.
+        for _,k in ipairs{"readerx_sync_journal_v1","readerx_mode_previous_v1","readerx_mode_previous_book_v1","readerx_native_slots_v1","readerx_compact_last_v1"} do
+            source[k]=local_settings[k]
+        end
+        if type(source.readerx_modes_v1)=="table" then
+            local local_modes={}
+            for _,m in ipairs(type(local_settings.readerx_modes_v1)=="table" and local_settings.readerx_modes_v1 or {}) do
+                if type(m)=="table" and type(m.name)=="string" then local_modes[m.name]=m end
+            end
+            for _,m in ipairs(source.readerx_modes_v1) do
+                if type(m)=="table" and type(m.profile)=="table" then
+                    local own=local_modes[m.name]
+                    local p=own and type(own.profile)=="table" and own.profile or {}
+                    m.profile.display=p.display;m.profile.energy=p.energy
+                    if type(m.profile.controls)=="table" then m.profile.controls.hold=type(p.controls)=="table" and p.controls.hold or nil end
+                end
+            end
+        end
     elseif kind=="deluxe" then
         local src=source.data or {};assert(type(src)=="table","invalid Deluxe settings")
         local dst=local_settings.data or {};assert(type(dst)=="table","invalid local Deluxe settings")

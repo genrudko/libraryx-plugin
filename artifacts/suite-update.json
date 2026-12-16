@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "version": "1.0.0-beta.21",
-  "file": "ReaderX-Suite-beta.21.zip",
-  "size": 876254,
-  "sha256": "fe15852e53ac1b71c1ddacba425dc6638c2b4524dec5cc8a114d9aeb054ffba3",
-  "notes": "Имена устройств и источник позиции, защита идентификаторов и очереди при переносе бэкапа."
+  "version": "1.1.0-beta.22",
+  "file": "ReaderX-Suite-beta.22.zip",
+  "size": 912483,
+  "sha256": "fc6fe66db9a8e1dd5133f4460d8e54aa05c31362d86f15d20081157f93f39cf8",
+  "notes": "ReaderX Suite 1.1 beta.22: колонтитулы, режимы, полки, серии, OPDS, журнал синхронизации, цепочки действий, диагностика и компактные бэкапы."
 }

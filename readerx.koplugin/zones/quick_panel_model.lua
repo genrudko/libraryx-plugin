@@ -9,6 +9,7 @@ M.actions={
  "first_page","last_page","skim","book_map","book_info","book_description","dictionary",
  "frontlight","light_toggle","wifi_toggle","full_refresh","font_bigger","font_smaller",
  "orientation","edit_panel","readerx_settings","deluxe_push","deluxe_pull","deluxe_auto",
+ "reading_modes","current_series","native_slot_1","native_slot_2","native_slot_3","native_slot_4","macro_1","macro_2","macro_3","macro_4",
 }
 local allowed={none=true}
 for _,a in ipairs(M.actions) do allowed[a]=true end

@@ -147,6 +147,32 @@ function M.collect(roots)
     assert(#files>0,"empty backup")
     return files,total.bytes
 end
+-- Only small, known settings files; never books, indexes, code, queue or fonts.
+local compact_files={
+    ["settings.reader.lua"]=true,["settings.reader.lua.old"]=true,
+    ["defaults.custom.lua"]=true,["defaults.custom.lua.old"]=true,
+    ["settings/crossreader-visual-styles.lua"]=true,["settings/crossreader-visual-styles.lua.old"]=true,
+    ["settings/profiles.lua"]=true,["settings/profiles.lua.old"]=true,
+    ["settings/deluxe-sync/settings.lua"]=true,["settings/deluxe-sync/settings.lua.old"]=true,
+}
+local function compactAllowed(name)
+    return compact_files[name:match("^data/(.+)$") or ""]==true
+end
+function M.collectCompact(roots)
+    local files,seen,total={},{},{bytes=0}
+    for rel in pairs(compact_files) do
+        local path=roots.data.."/"..rel
+        guard(path)
+        if mode(path) then
+            assert(mode(path)=="file" and lfs.attributes(path,"size")<=32*1024*1024,"invalid compact source")
+            walk(path,"data/"..rel,files,seen,total)
+            assert(total.bytes<=32*1024*1024,"compact backup size limit")
+        end
+    end
+    table.sort(files,function(a,b)return a.name<b.name end)
+    assert(#files>0,"empty settings backup")
+    return files,total.bytes
+end
 local function readEntry(r,size,out)
     local hash=sha.sha256();local buf=ffi.new("uint8_t[65536]");local count=0
     while true do
@@ -178,10 +204,10 @@ function M.inspect(path,stage)
         assert(type(manifest)=="table" and manifest.schema==1 and type(manifest.files)=="table","unsupported backup")
         local map,seen,folded={},{},{};local total=0;local n=0
         for _,f in ipairs(manifest.files) do
-            assert(allowed(f.name) and not folded[f.name:lower()] and type(f.size)=="number" and f.size>=0 and f.size%1==0 and f.size<=ONE
+            assert(allowed(f.name) and (manifest.compact~=true or compactAllowed(f.name)) and not folded[f.name:lower()] and type(f.size)=="number" and f.size>=0 and f.size%1==0 and f.size<=ONE
                 and (f.executable==nil or type(f.executable)=="boolean")
                 and type(f.sha256)=="string" and #f.sha256==64 and f.sha256:match("^[0-9a-f]+$"),"invalid manifest file")
-            total=total+f.size;n=n+1;assert(total<=MAX and n<=50000,"backup limit")
+            total=total+f.size;n=n+1;assert(total<=(manifest.compact==true and 32*1024*1024 or MAX) and n<=50000,"backup limit")
             map[f.name]=f;folded[f.name:lower()]=true
         end
         assert(n>0,"empty manifest")
@@ -228,12 +254,13 @@ local function writeEntry(w,f)
     end)
     input:close();assert(ok,err)
 end
-function M.create(roots)
+function M.create(roots,compact)
     local folder=M.folder(roots)
-    local files,total=M.collect(roots)
-    local manifest={schema=1,created=os.date("!%Y-%m-%dT%H:%M:%SZ"),files={}}
+    local files,total
+    if compact then files,total=M.collectCompact(roots) else files,total=M.collect(roots) end
+    local manifest={schema=1,created=os.date("!%Y-%m-%dT%H:%M:%SZ"),files={},compact=compact==true or nil}
     for _,f in ipairs(files) do manifest.files[#manifest.files+1]={name=f.name,size=f.size,sha256=f.sha256,executable=f.executable} end
-    local name="koreader-"..unique()..".zip";local path=folder.."/"..name;local tmp=path..".part"
+    local name=(compact and "settings-" or "koreader-")..unique()..".zip";local path=folder.."/"..name;local tmp=path..".part"
     assert(not mode(path) and not mode(tmp),"backup name collision")
     local w=Archive.Writer:new()
     local ok,err=xpcall(function()
@@ -255,12 +282,31 @@ function M.list(roots)
     for e in lfs.dir(folder) do if e:match("^koreader%-%d+%-%d+%-%x+%.zip$") and mode(folder.."/"..e)=="file" then result[#result+1]=e end end
     table.sort(result,function(a,b)return a>b end);return result
 end
+function M.listCompact(roots)
+    local folder=M.folder(roots);local result={}
+    for e in lfs.dir(folder) do if e:match("^settings%-%d+%-%d+%-%x+%.zip$") and mode(folder.."/"..e)=="file" then result[#result+1]=e end end
+    table.sort(result,function(a,b)return a>b end);return result
+end
+function M.pruneCompact(roots,keep,protected)
+    keep=math.max(1,math.min(10,math.floor(tonumber(keep) or 3)))
+    local folder=M.folder(roots);local count=0
+    for _,name in ipairs(M.listCompact(roots)) do
+        local path=folder.."/"..name
+        local ok,m=pcall(M.inspect,path)
+        if ok and m.compact==true then
+            count=count+1
+            if count>keep and path~=protected then os.remove(path) end
+        end
+    end
+end
 function M.prepare(roots,name,portable)
-    assert(type(name)=="string" and name:match("^koreader%-%d+%-%d+%-%x+%.zip$"),"invalid backup filename")
+    local compact=type(name)=="string" and name:match("^settings%-%d+%-%d+%-%x+%.zip$")~=nil
+    assert(compact or (type(name)=="string" and name:match("^koreader%-%d+%-%d+%-%x+%.zip$")),"invalid backup filename")
     local folder=M.folder(roots)
     local stage=folder.."/restore-"..unique();assert(not mode(stage));mkdir(stage)
     local ok,manifest=pcall(M.inspect,folder.."/"..name,stage)
     if not ok then removeTree(stage);error(manifest,0) end
+    if compact~=(manifest.compact==true) then removeTree(stage);error("backup type mismatch",0) end
     return {roots=roots,stage=stage,manifest=manifest,portable=portable==true}
 end
 function M.discard(plan) removeTree(plan.stage) end
@@ -333,7 +379,7 @@ function M.apply(plan)
             end
         end
         -- Safety backup of final on-disk state (after native flush).
-        plan.safety=M.create(roots)
+        plan.safety=M.create(roots,plan.manifest.compact==true)
         for _,dest in ipairs(obsolete) do
             local old=dest..".readerx-old-"..stage:match("([^/]+)$")
             assert(not mode(old),"restore staging collision")
