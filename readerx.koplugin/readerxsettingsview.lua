@@ -108,6 +108,12 @@ function View:prepare()
   local l={row=row}
   if row.kind=="section" then
    l.h=px(31);l.label=self:text(row.label,15,bodyw,true)
+  elseif row.kind=="help" then
+   l.inset=0;l.rhs=0
+   l.label,l.lh=self:lines(row.label,21,bodyw-px(8),2,true)
+   local maxlines=math.max(2,math.floor((maxh-l.lh-px(26))/self:px(20)))
+   l.desc,l.dh=self:lines(row.desc,17,bodyw-px(8),maxlines,false)
+   l.h=l.lh+l.dh+px(26)
   elseif row.kind=="zonegrid" then
    local h=math.min(px(320),round(maxh*.53),maxh-px(8))
    local w=math.min(bodyw,round(h*self.w/self.h))
@@ -181,7 +187,8 @@ function View:prepare()
    for _,l in ipairs(page) do if l.row.id==f.anchor then f.page=i end end
   end
  end
- self.title=self:text(self.model.title,24,self.w-px(120),true)
+ self.title=self:text(self.model.title,23,self.w-px(166),true)
+ self.helpText=self:text("?",26,px(44),true)
  self.backText=self:text("‹",32,px(44),true)
  self.closeText=self:text("×",29,px(44),true)
  self.prevText=self:text("‹",27,px(42),true)
@@ -209,10 +216,12 @@ function View:paintTo(bb,ox,oy)
  bb:paintRect(ox,oy,self.w,self.h,BB.COLOR_WHITE)
  self:labelAt(self.backText,bb,ox,oy,px(52),self.header,"center")
  self:labelAt(self.closeText,bb,ox+self.w-px(52),oy,px(52),self.header,"center")
- self:labelAt(self.title,bb,ox+px(54),oy,self.w-px(108),self.header,"center")
+ self:labelAt(self.helpText,bb,ox+self.w-px(104),oy,px(50),self.header,"center")
+ self:labelAt(self.title,bb,ox+px(54),oy,self.w-px(162),self.header,"center")
  bb:paintRect(ox,oy+self.header-px(1),self.w,px(1),BB.COLOR_BLACK)
  self:addHit("back",0,0,px(54),self.header,function() self:back() end)
  self:addHit("close",self.w-px(54),0,px(54),self.header,function() self:requestClose() end)
+ self:addHit("help",self.w-px(104),0,px(50),self.header,function() self.controller:openHelp(self) end)
  local x,w=self.margin,self.w-2*self.margin
  local f=self:frame()
  for _,l in ipairs(self.pages[f.page]) do
@@ -255,7 +264,7 @@ function View:paintTo(bb,ox,oy)
    if l.value then self:labelAt(l.value,bb,ox+rx-l.rhs,oy+y,l.rhs-px(25),l.h,"right") end
    bb:paintRect(ox+x,oy+y+l.h-px(1),w,px(1),BB.COLOR_GRAY_C or BB.COLOR_GRAY_9)
    self:addHit(r.id,x,y,w,l.h,r.enabled~=false and r.action or nil,function()
-    self.controller:info(r.label..(r.value~=nil and "\n"..tostring(r.value) or "")..(r.desc and "\n"..r.desc or ""))
+    self.controller:rowHelp(r)
    end)
   end
  end
@@ -294,7 +303,7 @@ function View:onGesture(ges)
     local fn
     if ges.ges=="tap" then fn=a.fn else fn=a.hold end
     if fn then
-     if ges.ges=="tap" and a.id~="back" and a.id~="close" and a.id~="prev" and a.id~="next" and a.id~="preview_back" then self:frame().anchor=a.id end
+     if ges.ges=="tap" and a.id~="back" and a.id~="close" and a.id~="prev" and a.id~="next" and a.id~="preview_back" and a.id~="help" then self:frame().anchor=a.id end
      fn()
      if not self.closed and UI:getTopmostVisibleWidget()~=self then self.refresh_on_expose=true end
     end

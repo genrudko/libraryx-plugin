@@ -8,6 +8,7 @@ local Confirm=require("ui/widget/confirmbox")
 local View=require("readerxsettingsview")
 local Sync=require("readerxsync")
 local Typography=require("readerxtypography")
+local Help=require("readerxhelp")
 local C={}
 C.__index=C
 local function equal(a,b)
@@ -43,17 +44,34 @@ function C:open(route)
 end
 -- Also used by bundled LibraryX when no book is open. The standalone
 -- upstream plugin retains its own settings if ReaderX is not installed.
-function C.openLibrary(lx)
+function C.openLibrary(lx,route)
+ route=route or "library_settings"
  if not lx or not lx.ui then return false end
  local r=lx.ui.readerx
- if r and r.openSettings and not r.closed then return r:openSettings("library_settings") end
+ if r and r.openSettings and not r.closed then return r:openSettings(route) end
  local c=lx.readerx_library_settings
  if not c then
   local path=lx.path:gsub("/+$",""):gsub("libraryx%.koplugin$","readerx.koplugin")
   c=C.new{ui=lx.ui,path=path,libraryx=lx};c.library_only=true
   lx.readerx_library_settings=c
  end
- return c:open("library_settings")
+ return c:open(route)
+end
+function C:openHelp(v)
+ local frame=v:frame()
+ if frame.route=="help_hub" then return end
+ if frame.route=="help_topic" then v:push("help_hub");return end
+ local route=frame.route
+ if route=="choice" and #v.stack>1 then route=v.stack[#v.stack-1].route end
+ if route=="root" or route=="about" then v:push("help_hub") else v:push("help_topic",{topic=Help.forRoute(route)}) end
+end
+function C:rowHelp(row)
+ local msg=row.label..(row.value~=nil and "\n"..tostring(row.value) or "")
+ if row.desc then msg=msg.."\n\n"..row.desc end
+ local hint=Help.hint(row.id,function(a,b)return self:t(a,b)end)
+ if hint and hint~=row.desc then msg=msg.."\n\n"..hint end
+ if not row.desc and not hint then msg=msg.."\n\n"..self:t("Справка раздела — кнопка ? вверху.","Section help: tap ? in the header.") end
+ self:info(msg)
 end
 function C:refreshSync()
  if not self.view or self.view.closed or self.view.preview then return end
@@ -220,24 +238,40 @@ function C:page(frame,v)
   title=t("Настройки ReaderX","ReaderX settings")
   nav("text",t("Оформление текста","Text appearance"),"text",nil,t("Шрифт, поля, интервалы, стили глав","Font, margins, spacing, chapter styles"),nil,nil,"settings_text")
   nav("layout",t("Интерфейс чтения","Reading interface"),"layout",nil,t("Колонтитулы, шкала и индикаторы","Header, footer, progress and indicators"),nil,nil,"settings_layout")
+  nav("reading_modes",t("Режимы чтения","Reading modes"),"reading_modes",nil,t("Комплексные профили и быстрые пресеты","Whole-reading profiles and presets"),nil,nil,"settings_profiles")
+  if r.ui.libraryx then nav("libraryx",t("Библиотека LibraryX","LibraryX library"),"libraryx",nil,t("Умные полки, серии, OPDS, каталог","Smart shelves, series, OPDS and catalog"),nil,nil,"library") end
+  nav("sync",t("Синхронизация и Wi-Fi","Sync and Wi-Fi"),"sync",nil,t("Состояние, серверы, автоматический обмен","Status, servers and automatic exchange"),nil,nil,"settings_sync")
   nav("zones",t("Зоны касания","Tap zones"),"zones",nil,t("Назначения, размеры, проверка","Assignments, sizes, test"),z~=nil,nil,"settings_zones")
-  nav("quick",t("Быстрая панель","Quick panel"),"quick",nil,t("Кнопки, ряды, внешний вид","Buttons, rows and appearance"),z~=nil,nil,"settings_quick")
-  nav("sync",t("Синхронизация","Synchronization"),"sync",nil,t("Автоматический обмен, Wi-Fi, серверы","Auto-sync, Wi-Fi, servers"),nil,nil,"settings_sync")
-  nav("reading_modes",t("Режимы чтения","Reading modes"),"reading_modes",nil,t("Комплексные профили интерфейса и управления","Whole-reading profiles"),nil,nil,"settings_profiles")
-  nav("profiles",t("Профили и обслуживание","Profiles and maintenance"),self:integratedStyles() and "profiles" or "full_backup",nil,t("Сохранение, архивы, сброс","Save, archives, reset"),nil,nil,"settings_profiles")
-  if r.ui.libraryx then nav("libraryx",t("Библиотека LibraryX","LibraryX library"),"libraryx",nil,t("Каталог, папки, настройки библиотеки","Catalog, folders, library settings"),nil,nil,"library") end
-  nav("maintenance",t("Обслуживание и диагностика","Maintenance and diagnostics"),"maintenance",nil,t("Автобэкапы и отчёт без персональных данных","Automatic backups and redacted report"),nil,nil,"settings_profiles")
-  nav("updates",t("Обновление ReaderX Suite","ReaderX Suite update"),"updates",nil,t("Проверить и установить весь комплект по Wi-Fi","Check and install the complete suite over Wi-Fi"),nil,nil,"settings_sync")
-  nav("about",t("О плагине","About"),"about",nil,"ReaderX 1.1.0-beta.22",nil,nil,"book_info")
+  nav("quick",t("Быстрая панель и действия","Quick panel and actions"),"quick",nil,t("Кнопки, ряды, цепочки действий","Buttons, rows and sequences"),z~=nil,nil,"settings_quick")
+  if self:integratedStyles() then nav("profiles",t("Профили оформления","Style profiles"),"profiles",nil,t("Стили текста, сохранение и перенос","Text styles, saving and transfer"),nil,nil,"settings_profiles") end
+  nav("maintenance",t("Обслуживание","Maintenance"),"maintenance",nil,t("Обновления, бэкапы, диагностика","Updates, backups, diagnostics"),nil,nil,"settings_profiles")
+  nav("help_hub",t("Справка и о программе","Help and about"),"help_hub",nil,t("Руководство по всем функциям","Guide to all features"),nil,nil,"book_info")
+ elseif route=="help_hub" then
+  title=t("Справка ReaderX","ReaderX help")
+  for _,topic in ipairs(Help.topics) do
+   if not self.library_only or topic[1]=="start" or topic[1]=="library" or topic[1]=="shelves" or topic[1]=="series" or topic[1]=="network" then
+    nav("help_"..topic[1],t(topic[2],topic[3]),"help_topic",{topic=topic[1]})
+   end
+  end
+  nav("about",t("О ReaderX Suite","About ReaderX Suite"),"about")
+ elseif route=="help_topic" or route=="library_shelves_help" then
+  local topic=Help.topic(route=="library_shelves_help" and "shelves" or a.topic)
+  title=t(topic[2],topic[3])
+  for i,b in ipairs(topic[4]) do row("help_text_"..i,t(b[1],b[2]),{kind="help",desc=t(b[3],b[4])}) end
+  nav("help_contents",t("Содержание справки","Help contents"),"help_hub")
  elseif route=="libraryx" and r.ui.libraryx then
   title="LibraryX"
   local lx=r.ui.libraryx
+  local F=require("readerx_library_features")
   action("library_open",t("Открыть библиотеку","Open library"),function()
    self:forceClose();lx:openLibrary()
   end)
-  action("library_folder",t("Папка библиотеки","Library folder"),function() lx:chooseLibraryRoot() end)
-  action("library_scan",t("Обновить библиотеку","Update library"),function() self:forceClose();lx:scanLibrary(false) end)
-  nav("library_settings",t("Настройки библиотеки","Library settings"),"library_settings")
+  nav("library_shelves",t("Умные полки","Smart shelves"),"library_shelves",nil,t("Динамические подборки и сохранённые фильтры","Dynamic collections and saved filters"))
+  nav("library_network",t("Сетевая библиотека (OPDS)","Network library (OPDS)"),"library_network",nil,F.available(lx) and t("Каталоги, поиск, загрузки","Catalogs, search, downloads") or t("Требуется плагин OPDS","OPDS plugin required"))
+  nav("library_series",t("Книжные серии","Book series"),"library_series",nil,t("Прогресс, следующий том","Progress, next volume"))
+  action("library_folder",t("Папка библиотеки","Library folder"),function() lx:chooseLibraryRoot() end,lx:getLibraryRoot() or t("Не выбрана","Not selected"))
+  action("library_scan",t("Обновить библиотеку","Update library"),function() self:forceClose();lx:scanLibrary(false) end,t("Добавить новые и изменённые книги","Index new and changed books"))
+  nav("library_settings",t("Оформление и настройки каталога","Catalog appearance and settings"),"library_settings")
  elseif route:match("^library_") and (r.libraryx or r.ui.libraryx) then
   local lx=r.libraryx or r.ui.libraryx
   local S=require("libraryxsettings")
@@ -271,8 +305,83 @@ function C:page(frame,v)
     select_directory=true,select_file=false,show_files=false,
     onConfirm=function(path)lx:setLibraryRoot(path);G_reader_settings:flush();v:refresh()end})
   end
-  if route=="library_settings" then
+  local F=require("readerx_library_features")
+  local function config()return F.load()end
+  local function putFeature(c)
+   F.save(c)
+   if lx.library_ui then F.refreshRoot(lx.library_ui) end
+   v:refresh()
+  end
+  local function useFeature(fn)
+   local ui=F.uiFor(lx)
+   self:forceClose()
+   return fn(ui)
+  end
+  if route=="library_shelves" then
+   title=t("Умные полки","Smart shelves")
+   local c=config()
+   action("shelves_open",t("Открыть умные полки","Open smart shelves"),function()useFeature(F.showShelves)end,t("Подборки и количество книг","Collections and book counts"))
+   toggle("shelf_home",t("Отдельные полки на главной","Pin individual shelves"),c.home,function(x)c.home=x;putFeature(c)end,
+    t("Общий пункт «Умные полки» остаётся всегда","The Smart shelves entry always remains"))
+   section(t("ВИДИМОСТЬ И ПОРЯДОК","VISIBILITY AND ORDER"))
+   for i,id in ipairs(c.order) do
+    nav("shelf:"..id,F.label(id),"library_shelf",{id=id},c.hidden[id] and t("Скрыта","Hidden") or (t("Место ","Position ")..i))
+   end
+   section(t("СОХРАНЁННЫЕ ФИЛЬТРЫ","SAVED FILTERS"))
+   if #c.saved==0 then note("saved_empty",t("Нет сохранённых полок","No saved shelves"),t("Выставь фильтры или поиск в LibraryX, затем сохрани их как полку.","Set filters or search in LibraryX, then save them as a shelf.")) end
+   for i,saved in ipairs(c.saved) do nav("saved:"..i,saved.name,"library_saved_shelf",{name=saved.name},saved.unread and t("Только непрочитанные","Unread only") or t("Сохранённые условия","Saved conditions")) end
+   action("shelf_save",t("Сохранить текущие фильтры как полку","Save current filters as shelf"),function()useFeature(F.saveFilter)end)
+  elseif route=="library_shelf" then
+   local c=config();local index
+   for i,id in ipairs(c.order) do if id==a.id then index=i;break end end
+   title=F.label(a.id)
+   if index then
+    toggle("shelf_visible",t("Показывать полку","Show shelf"),not c.hidden[a.id],function(x)c.hidden[a.id]=not x;putFeature(c)end)
+    note("shelf_position",t("Позиция в списке","List position"),tostring(index).." / "..#c.order)
+    action("shelf_up",t("Переместить выше","Move earlier"),function()c.order[index],c.order[index-1]=c.order[index-1],c.order[index];putFeature(c)end,nil,index>1)
+    action("shelf_down",t("Переместить ниже","Move later"),function()c.order[index],c.order[index+1]=c.order[index+1],c.order[index];putFeature(c)end,nil,index<#c.order)
+    action("shelf_open",t("Открыть полку","Open shelf"),function()useFeature(function(ui)F.openShelf(ui,a.id)end)end)
+   end
+  elseif route=="library_saved_shelf" then
+   local c=config();local saved,index
+   for i,x in ipairs(c.saved) do if x.name==a.name then saved=x;index=i;break end end
+   title=a.name or t("Полка","Shelf")
+   if saved then
+    toggle("shelf_unread",t("Только непрочитанные","Unread only"),saved.unread,function(x)saved.unread=x;putFeature(c)end)
+    action("saved_open",t("Открыть полку","Open shelf"),function()useFeature(function(ui)F.openShelf(ui,"saved",saved)end)end)
+    action("saved_delete",t("Удалить полку","Delete shelf"),function()
+     self:confirm(t("Удалить только сохранённые условия? Книги останутся.","Delete only saved conditions? Books remain."),function()table.remove(c.saved,index);putFeature(c);v:back()end)
+    end)
+   else note("saved_missing",t("Полка удалена","Shelf removed")) end
+  elseif route=="library_network" then
+   title=t("Сетевая библиотека (OPDS)","Network library (OPDS)")
+   local c=config();local available=F.available(lx)
+   note("opds_status",available and t("Штатный OPDS доступен","Native OPDS available") or t("OPDS недоступен","OPDS unavailable"),
+    available and t("Адреса и авторизация хранятся в KOReader","Addresses and authentication are stored by KOReader") or t("Включи OPDS в управлении плагинами KOReader и перезапусти","Enable OPDS in KOReader plugin management and restart"))
+   action("opds_open",t("Открыть сетевые каталоги","Open network catalogs"),function()useFeature(F.openNetwork)end,t("Выбор сервера, поиск и загрузки","Select a server, search and download"),available)
+   action("opds_add",t("Добавить каталог","Add catalog"),function()useFeature(function(ui)F.openNetwork(ui,nil,true)end)end,t("Адрес OPDS и учётные данные (при необходимости)","OPDS address and optional credentials"),available)
+   toggle("opds_root",t("Загрузки в папку LibraryX","Downloads to LibraryX folder"),c.opds_root,function(x)
+    if x and not lx:getLibraryRoot() then self:info(t("Сначала выбери папку библиотеки.","Choose the library folder first."));return end
+    c.opds_root=x;putFeature(c)
+   end,t("При открытии OPDS выбирает папку библиотеки","Selects the library folder when OPDS opens"))
+   action("opds_folder",t("Папка библиотеки","Library folder"),chooseFolder,lx:getLibraryRoot() or t("Не выбрана","Not selected"))
+   note("opds_download_dir",t("Текущая папка загрузки KOReader","Current KOReader download folder"),G_reader_settings:readSetting("download_dir") or t("Как в KOReader","KOReader default"))
+   action("opds_reindex",t("Добавить загруженные книги в индекс","Index downloaded books"),function()self:forceClose();lx:scanLibrary(false)end,
+    G_reader_settings:isTrue("readerx_library_download_pending") and t("Есть новые загрузки","New downloads pending") or t("Обновить локальный каталог","Update local catalog"))
+   note("opds_scope",t("Сеть отдельно от синхронизации","Network separate from sync"),t("OPDS не меняет сервер Deluxe-Sync и не отправляет позицию чтения.","OPDS does not change Deluxe-Sync or push reading position."))
+  elseif route=="library_series" then
+   title=t("Книжные серии","Book series")
+   local c=config()
+   action("series_current",t("Открыть серию текущей книги","Open current book series"),function()self:forceClose();F.openCurrentSeries(lx)end,nil,lx.ui.document~=nil)
+   toggle("offer_next",t("Предлагать следующий том","Offer next volume"),c.offer_next,function(x)c.offer_next=x;putFeature(c)end,
+    t("После явной отметки прочтения; при надёжной нумерации","After explicit completion; when numbering is reliable"))
+   note("series_scope",t("Данные локального индекса","Local index data"),t("Пропуск номера — предположение. При неоднозначном порядке следующий том не выбирается автоматически.","A numbering gap is an inference. Ambiguous order disables automatic selection."))
+  elseif route=="library_settings" then
    title=t("Настройки библиотеки","Library settings")
+   nav("library_shelves",t("Умные полки","Smart shelves"),"library_shelves",nil,t("Подборки, порядок и сохранённые фильтры","Collections, order and saved filters"))
+   nav("library_network",t("Сетевая библиотека (OPDS)","Network library (OPDS)"),"library_network",nil,t("Каталоги, поиск и загрузки","Catalogs, search and downloads"))
+   nav("library_series",t("Книжные серии","Book series"),"library_series",nil,t("Прогресс и следующий том","Progress and next volume"))
+   section(t("КАТАЛОГ И ОФОРМЛЕНИЕ","CATALOG AND APPEARANCE"))
    action("library_root",t("Папка библиотеки","Library folder"),chooseFolder,lx:getLibraryRoot() or t("Не выбрана","Not selected"))
    nav("library_list",t("Список книг","Book list"),"library_list",nil,t("Плотность, шрифт, сведения о книгах","Density, font and metadata"))
    nav("library_details",t("Карточка книги","Book details"),"library_details",nil,t("Обложка, заголовок, описание","Cover, title and description"))
@@ -283,7 +392,7 @@ function C:page(frame,v)
    else note("suite_updates",t("Обновление ReaderX Suite","ReaderX Suite update"),t("Открой книгу и раздел обновлений ReaderX.","Open a book and the ReaderX update page.")) end
    note("library_version","LibraryX 2.0.0",t("В составе ReaderX Suite","Included in ReaderX Suite"))
    action("library_reset",t("Сбросить настройки библиотеки","Reset library settings"),function()
-    self:confirm(t("Сбросить настройки LibraryX? Книги и индекс не удаляются.","Reset LibraryX settings? Books and index are not deleted."),function()
+    self:confirm(t("Сбросить параметры каталога LibraryX? Книги, индекс и сохранённые полки не удаляются.","Reset LibraryX catalog settings? Books, index and saved shelves are not deleted."),function()
      S.resetAll();if lx.library_ui then lx.library_ui:refreshRoot() end
     end,t("Сбросить","Reset"))
    end)
@@ -700,8 +809,10 @@ function C:page(frame,v)
   title=a.title
   for _,c in ipairs(a.choices) do row("choice:"..tostring(c.key),c.label,{toggle=a.current==c.key,action=function() a.apply(c.key);v:back() end}) end
  elseif route=="sync" then
-  title=t("Синхронизация","Synchronization")
+  title=t("Синхронизация и Wi-Fi","Sync and Wi-Fi")
   local p=Sync.find(r.ui)
+  nav("sync_status",t("Состояние синхронизации","Sync status"),"sync_status",nil,t("Журнал, очередь, позиции и возврат","History, queue, positions and rollback"))
+  nav("deluxe",t("Серверы и Deluxe-Sync","Servers and Deluxe-Sync"),"deluxe",nil,t("Серверы, конфликты, очередь","Servers, conflicts and queue"),p~=nil)
   local identity=require("readerxdevice")
   section(t("ЭТО УСТРОЙСТВО","THIS DEVICE"))
   row("device_name",t("Имя устройства","Device name"),{arrow=true,value=identity.get(G_reader_settings,Device.model),
@@ -782,8 +893,7 @@ function C:page(frame,v)
    action("pending_pull",t("Подтвердить полученную позицию","Review received position"),function() r.sync_bridge:showDeferredPull();v:refresh() end,
     t("Получена в тихом режиме; требуется выбор.","Received silently; decision required."))
   end
-  nav("deluxe",t("Настройки Deluxe-Sync","Deluxe-Sync settings"),"deluxe",nil,t("Серверы, конфликты, очередь","Servers, conflicts and queue"),p~=nil)
-  nav("sync_status",t("Состояние синхронизации","Sync status"),"sync_status")
+
  elseif route=="deluxe" then
   title="Deluxe-Sync"
   local p=Sync.find(r.ui)
@@ -945,7 +1055,9 @@ function C:page(frame,v)
    title=t("Режимы чтения","Reading modes")
    section(t("ПРЕДУСТАНОВЛЕННЫЕ","PRESETS"))
    for _,p in ipairs{{"normal",t("Обычное чтение","Normal")},{"night",t("Ночное чтение","Night")},{"onehand",t("Одной рукой","One-handed")},{"energy",t("Экономия заряда","Battery saving")},{"immersive",t("Погружение","Immersive")}} do
-    local id=p[1];action("mode_"..id,p[2],function()apply(M.preset(id,r))end)
+    local id=p[1]
+    local hints={normal=t("Обычные колонтитулы, дневной режим","Original bars, day mode"),night=t("Ночной режим, мягкая подсветка, без верхней строки","Night mode, low light, no header"),onehand=t("Меняет зоны касания","Changes tap zones"),energy=t("Без периодической отправки, тихий обмен","No periodic push, silent sync"),immersive=t("Скрывает обе строки и линейку","Hides both bars and ruler")}
+    action("mode_"..id,p[2],function()apply(M.preset(id,r))end,hints[id])
    end
    section(t("МОИ РЕЖИМЫ","MY MODES"))
    for i,p in ipairs(all) do nav("mode_custom_"..i,p.name,"reading_mode_detail",{index=i}) end
@@ -981,7 +1093,7 @@ function C:page(frame,v)
    end
   end
  elseif route=="profiles" and s then
-  title=t("Профили и обслуживание","Profiles and maintenance")
+  title=t("Профили оформления","Style profiles")
   if self:styleReady() then
    section(t("ОФОРМЛЕНИЕ","STYLES"))
    note("profile_status",self:styleStatus())
@@ -996,7 +1108,7 @@ function C:page(frame,v)
   section(t("АРХИВЫ","ARCHIVES"))
   action("export",t("Создать архив оформления","Export style archive"),function() dofile(s.path.."/portable_ui.lua").export(s);v:refresh() end)
   nav("archives",t("Восстановить из архива","Restore from archive"),"archives")
-  nav("full_backup",t("Полный бэкап KOReader","Full KOReader backup"),"full_backup",nil,t("Настройки, шрифты и наши три плагина","Settings, fonts and our three plugins"))
+  nav("full_backup",t("Полный бэкап KOReader","Full KOReader backup"),"full_backup",nil,t("Также в разделе «Обслуживание»","Also in Maintenance"))
   if self:styleReady() then
    section(t("СБРОС","RESET"))
    action("reset_book",t("Сбросить профиль книги","Reset book style"),function()
@@ -1007,23 +1119,31 @@ function C:page(frame,v)
    end)
   end
  elseif route=="maintenance" then
-  title=t("Обслуживание и диагностика","Maintenance and diagnostics")
+  title=t("Обслуживание","Maintenance")
+  nav("updates",t("Обновление ReaderX Suite","ReaderX Suite update"),"updates",nil,t("Версия, проверка и установка","Version, check and install"))
+  nav("compact_settings",t("Компактные копии настроек","Compact settings backups"),"compact_settings",nil,t("Копия перед обновлением, интервал, восстановление","Pre-update backup, interval, restore"))
+  nav("full_backup",t("Полный бэкап KOReader","Full KOReader backup"),"full_backup",nil,t("Настройки, шрифты, плагины и данные чтения","Settings, fonts, plugins and reading data"))
+  nav("diagnostics",t("Диагностика","Diagnostics"),"diagnostics",nil,t("Проверка компонентов и локальный отчёт","Component check and local report"))
+  nav("about",t("О ReaderX Suite","About ReaderX Suite"),"about")
+ elseif route=="compact_settings" then
+  title=t("Компактные копии настроек","Compact settings backups")
   local M=require("readerxmaintenance");local o=M.options()
-  note("compact_scope",t("Компактный бэкап","Compact backup"),t("Только настройки. Без книг, индекса, шрифтов, кода и очереди. Архив локальный, не зашифрован и может содержать учётные данные.","Settings only. No books, index, fonts, code or queue. Local unencrypted archive may contain credentials."))
+  note("compact_scope",t("Только настройки","Settings only"),t("Без книг, индекса, шрифтов, кода и очереди. Локальные архивы не зашифрованы и могут содержать пароли.","No books, index, fonts, code or queue. Local archives are unencrypted and may contain passwords."))
   toggle("before_update",t("Копия перед обновлением","Backup before update"),o.before,function(x)M.set("before",x)end)
-  for _,d in ipairs{{0,t("Отключено","Off")},{1,t("Каждый день","Daily")},{7,t("Раз в неделю","Weekly")},{30,t("Раз в месяц","Monthly")}} do
-   local n=d[1]
-   action("compact_days_"..n,(o.days==n and "✓ " or "")..d[2],function()
-    if n==0 then M.set("days",0);v:refresh() else self:confirm(t("Автоматически сохранять локальные незашифрованные настройки при чтении, без пробуждения устройства?","Automatically save local unencrypted settings while reading, without waking the device?"),function()M.set("days",n);v:refresh()end) end
-   end)
-  end
-  for _,n in ipairs{1,3,5,10} do local count=n;action("compact_keep_"..n,(o.keep==n and "✓ " or "")..t("Хранить ","Keep ")..n,function()M.set("keep",count);v:refresh()end) end
+  choice("compact_interval",t("Интервал копирования","Backup interval"),o.days,{
+   {key=0,label=t("Отключено","Off")},{key=1,label=t("Каждый день","Daily")},{key=7,label=t("Раз в неделю","Weekly")},{key=30,label=t("Раз в месяц","Monthly")}},
+   function(n)if n==0 then M.set("days",0)else self:confirm(t("Автоматически сохранять локальные незашифрованные настройки при чтении, без пробуждения устройства?","Automatically save local unencrypted settings while reading, without waking the device?"),function()M.set("days",n)end)end end)
+  local keep={}
+  for n=1,10 do keep[#keep+1]={key=n,label=tostring(n)} end
+  choice("compact_retention",t("Хранить последних копий","Keep recent backups"),o.keep,keep,function(n)M.set("keep",n)end)
   note("compact_last",t("Последняя копия","Last backup"),o.last>0 and os.date("%Y-%m-%d %H:%M",o.last) or "—")
   action("compact_create",t("Создать копию сейчас","Create backup now"),function()self:confirm(t("Создать локальный незашифрованный архив настроек?","Create local unencrypted settings archive?"),function()
    local ok,path=M.create(r);self:info(ok and path or t("Не удалось создать копию: ","Backup failed: ")..tostring(path));v:refresh()
   end)end)
   nav("compact_backups",t("Восстановить компактную копию","Restore compact backup"),"compact_backups")
-  section(t("ДИАГНОСТИКА","DIAGNOSTICS"))
+ elseif route=="diagnostics" then
+  title=t("Диагностика","Diagnostics")
+  local M=require("readerxmaintenance")
   action("diag_show",t("Проверить компоненты","Check components"),function()
    local d=M.diagnostic(r);local rows={};for k,value in pairs(d) do rows[#rows+1]=k..": "..tostring(value) end;table.sort(rows);self:info(table.concat(rows,"\n"))
   end)
@@ -1200,7 +1320,7 @@ function C:page(frame,v)
   end
  elseif route=="about" then
   title=t("О ReaderX","About ReaderX")
-  note("version","ReaderX 1.1.0-beta.22",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("version","ReaderX 1.1.0-beta.23",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
   note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
   note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
  else

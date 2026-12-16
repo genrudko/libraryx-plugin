@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "version": "1.1.0-beta.22",
-  "file": "ReaderX-Suite-beta.22.zip",
-  "size": 912483,
-  "sha256": "fc6fe66db9a8e1dd5133f4460d8e54aa05c31362d86f15d20081157f93f39cf8",
-  "notes": "ReaderX Suite 1.1 beta.22: колонтитулы, режимы, полки, серии, OPDS, журнал синхронизации, цепочки действий, диагностика и компактные бэкапы."
+  "version": "1.1.0-beta.23",
+  "file": "ReaderX-Suite-beta.23.zip",
+  "size": 926516,
+  "sha256": "95c6547e17871045bc553ba0a955dfb9ce601da15c390227aa9cae65421d9187",
+  "notes": "ReaderX Suite 1.1 beta.23: видимые умные полки и OPDS, новый порядок настроек, контекстная справка и подсказки."
 }

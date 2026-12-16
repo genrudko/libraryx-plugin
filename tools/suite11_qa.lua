@@ -122,7 +122,7 @@ return function(r,base)
   assert(ok,path);assert(count>0);local m=B.inspect(path);assert(m.compact==true)
   for _,x in ipairs(m.files)do assert(not x.name:find("plugins/",1,true) and not x.name:find(".sqlite",1,true)) end
   local file=M.export(r);local h=assert(io.open(file));local raw=h:read("*a");h:close();assert(not raw:find(os.getenv("RX11_BOOKS"),1,true))
-  local report=require("json").decode(raw);assert(report.readerx=="1.1.0-beta.22" and report.libraryx~="unknown")
+  local report=require("json").decode(raw);assert(report.readerx==require("readerxupdater").VERSION and report.libraryx~="unknown")
   open("maintenance");shot("maintenance");closeAll()
  end)
  local function nextStep()

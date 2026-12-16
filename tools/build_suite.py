@@ -39,8 +39,8 @@ def main():
     local lang=G_reader_settings:readSetting("language","en")
     require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
         text=lang:sub(1,2):lower()=="ru" and
-            "Обновление комплекта: Инструменты → Настройки ReaderX → Обновление ReaderX Suite." or
-            "Update the suite from Tools → ReaderX settings → ReaderX Suite update."
+            "Обновление комплекта: Инструменты → Настройки ReaderX → Обслуживание → Обновление ReaderX Suite." or
+            "Update the suite from Tools → ReaderX settings → Maintenance → ReaderX Suite update."
     })
 end
 """

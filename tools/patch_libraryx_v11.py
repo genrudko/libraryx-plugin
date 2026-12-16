@@ -30,7 +30,7 @@ function LibraryUI:showRoot()''')
         end,
         onCloseLibrary = function() Lifecycle.closeAll() end,''')
     one('''                {outline="book",text=L("open_last_book"),callback=function() self.plugin:openLastBook(menu) end},''','''                {outline="book",text=L("open_last_book"),callback=function() self.plugin:openLastBook(menu) end},
-                {outline="folder",text=SuiteFeatures.label("continue").." / "..(G_reader_settings:readSetting("language","en"):sub(1,2)=="ru" and "Умные полки" or "Smart shelves"),callback=function() SuiteFeatures.showShelves(self) end},
+                {outline="folder",text=(G_reader_settings:readSetting("language","en"):sub(1,2)=="ru" and "Умные полки" or "Smart shelves"),callback=function() SuiteFeatures.showShelves(self) end},
                 {outline="folder",text=G_reader_settings:readSetting("language","en"):sub(1,2)=="ru" and "Сетевая библиотека (OPDS)" or "Network library (OPDS)",callback=function() SuiteFeatures.openNetwork(self,self.root_query) end},''')
     one('''    return self:showBooks(title,books,{
         folder_rows=#rows>0 and rows or nil,''','''    local progress=selected and SuiteFeatures.progressRow(self,books,selected)

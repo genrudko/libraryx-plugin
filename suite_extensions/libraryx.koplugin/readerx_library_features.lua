@@ -6,7 +6,9 @@ local builtin={"continue","next_series","to_read","recent","finished"}
 local built={}
 for _,x in ipairs(builtin) do built[x]=true end
 local function tr(a,b)
- return tostring(G_reader_settings:readSetting("language","en")):lower():sub(1,2)=="ru" and a or b
+ local lang=G_reader_settings:readSetting("libraryx_language","system")
+ if lang~="ru" and lang~="en" then lang=G_reader_settings:readSetting("language","en") end
+ return tostring(lang):lower():sub(1,2)=="ru" and a or b
 end
 local function text(x,limit)
  if type(x)~="string" or #x>limit or x:find("[%z%c]") then return nil end
@@ -152,7 +154,7 @@ end
 function M.refreshRoot(ui)
  local root=ui.plugin.library_menu
  if root and not root.closed and UI():isWidgetShown(root) then
-  root.full_item_table=ui:rootItems();root:switchItemTable(nil,root.full_item_table,1)
+  root.full_item_table=ui:rootItems();root:switchItemTable(nil,root.full_item_table,root.first or 1)
  end
 end
 function M.openShelf(ui,id,saved,books)
@@ -160,29 +162,25 @@ function M.openShelf(ui,id,saved,books)
  local title=saved and saved.name or M.label(id)
  return ui:showBooks(title,list,{sort_mode=id=="continue" and "recent" or id=="recent" and "added" or "title",logical_blocks=true,route=nil})
 end
+function M.uiFor(plugin)
+ return plugin.library_ui or require("libraryui").new(plugin)
+end
+function M.openSettings(plugin,route)
+ local ok,c=pcall(require,"readerxsettings")
+ if ok and c.openLibrary and c.openLibrary(plugin,route) then return true end
+ info(tr("Настройки ReaderX недоступны. Установи полный комплект ReaderX Suite.","ReaderX settings unavailable. Install the complete ReaderX Suite."))
+ return false
+end
 function M.configure(ui)
- local c=M.load()
- local function save()M.save(c);M.refreshRoot(ui)end
- local rows={
-  {text=tr("Полки на главном экране","Shelves on home screen"),checked=c.home,action=function()c.home=not c.home;save();M.configure(ui)end},
-  {text=tr("Следующая книга после отметки прочтения","Offer next after marking finished"),checked=c.offer_next,action=function()c.offer_next=not c.offer_next;save();M.configure(ui)end},
-  {text=tr("OPDS: загрузки в папку LibraryX","OPDS: download to LibraryX folder"),checked=c.opds_root,action=function()c.opds_root=not c.opds_root;save();M.configure(ui)end},
- }
- for i,id in ipairs(c.order) do
-  local n=i;rows[#rows+1]={text=M.label(id),value=c.hidden[id] and tr("Скрыто","Hidden") or tostring(i),action=function()
-   local sub={{text=tr("Показывать полку","Show shelf"),checked=not c.hidden[id],action=function()c.hidden[id]=not c.hidden[id];save();M.configure(ui)end}}
-   if n>1 then sub[#sub+1]={text=tr("Выше","Move earlier"),action=function()c.order[n],c.order[n-1]=c.order[n-1],c.order[n];save();M.configure(ui)end}end
-   if n<#c.order then sub[#sub+1]={text=tr("Ниже","Move later"),action=function()c.order[n],c.order[n+1]=c.order[n+1],c.order[n];save();M.configure(ui)end}end
-   choice(M.label(id),sub)
-  end}
- end
- for i,s in ipairs(c.saved) do local n=i
-  rows[#rows+1]={text=s.name,action=function()
-   choice(s.name,{{text=tr("Только непрочитанные","Unread only"),checked=s.unread,action=function()s.unread=not s.unread;save();M.configure(ui)end},
-    {text=tr("Удалить полку","Delete shelf"),action=function()confirm(tr("Удалить сохранённую полку?","Delete saved shelf?"),function()table.remove(c.saved,n);save();M.configure(ui)end)end}})
-  end}
- end
- choice(tr("Настройки умных полок","Smart shelf settings"),rows)
+ return M.openSettings(ui.plugin,"library_shelves")
+end
+function M.available(plugin)
+ local opds=plugin and plugin.ui and plugin.ui.opds
+ return opds~=nil and opds.onShowOPDSCatalog~=nil
+end
+function M.rootEntry(id,caption,subtitle,icon,callback,help)
+ return {readerx_feature=id,text=caption,libraryx_outline=icon,libraryx_subtitle=subtitle,callback=callback,
+  hold_callback=function()info(help or (caption.."\n"..subtitle))end}
 end
 function M.saveFilter(ui)
  input(tr("Название полки из текущих фильтров","Name shelf from current filters"),"",function(name)
@@ -202,18 +200,29 @@ function M.showShelves(ui)
  end
  rows[#rows+1]={text=tr("Сохранить текущие фильтры как полку","Save current filters as shelf"),action=function()M.saveFilter(ui)end}
  rows[#rows+1]={text=tr("Настройки полок","Shelf settings"),action=function()M.configure(ui)end}
+ rows[#rows+1]={text=tr("Как работают полки","How shelves work"),action=function()M.openSettings(ui.plugin,"library_shelves_help")end}
  choice(tr("Умные полки","Smart shelves"),rows)
 end
 function M.rootItems(ui,items)
  local c=M.load();local pending=G_reader_settings:readSetting("readerx_library_download_pending",false)
- if not c.home and not pending then return items end
- local head={}
- if pending then head[#head+1]={text=tr("Добавить загруженные книги в индекс","Index downloaded books"),libraryx_outline="folder",callback=function()ui.plugin:scanLibrary(false)end} end
- if not c.home then for _,item in ipairs(items) do head[#head+1]=item end;return head end
- for _,id in ipairs(c.order) do if not c.hidden[id] then head[#head+1]={text=M.label(id),libraryx_outline="folder",callback=function()M.openShelf(ui,id)end} end end
- for _,s in ipairs(c.saved) do head[#head+1]={text=s.name,libraryx_outline="folder",callback=function()M.openShelf(ui,"saved",s)end} end
- for _,item in ipairs(items) do head[#head+1]=item end
- return head
+ local out={}
+ if items[1] then out[#out+1]=items[1] end
+ out[#out+1]=M.rootEntry("shelves",tr("Умные полки","Smart shelves"),tr("Подборки по статусам и фильтрам","Reading states and saved filters"),"folder",function()M.showShelves(ui)end,
+  tr("Автоматические подборки индексированных книг. Настройки: Библиотека → Умные полки.","Dynamic collections of indexed books. Settings: Library → Smart shelves."))
+ out[#out+1]=M.rootEntry("network",tr("Сетевая библиотека (OPDS)","Network library (OPDS)"),
+  M.available(ui.plugin) and tr("Каталоги, поиск и загрузка книг","Catalogs, search and downloads") or tr("Требуется плагин OPDS","Native OPDS plugin required"),
+  "folder",function()M.openNetwork(ui,ui.root_query)end,
+  tr("Удалённые каталоги через штатный OPDS. CrossPoint не нужен. Адреса и папка загрузок: Настройки библиотеки → Сетевая библиотека.","Remote catalogs via native OPDS; no CrossPoint required. Configure addresses and downloads in Library settings → Network library."))
+ out[#out+1]=M.rootEntry("settings",tr("Настройки библиотеки","Library settings"),tr("Полки, серии, сеть и оформление","Shelves, series, network and appearance"),"settings",
+  function()M.openSettings(ui.plugin,"library_settings")end)
+ if pending then out[#out+1]=M.rootEntry("index_downloads",tr("Добавить загруженные книги в индекс","Index downloaded books"),
+  tr("Обновить локальный каталог","Update local catalog"),"scan",function()ui.plugin:scanLibrary(false)end) end
+ if c.home then
+  for _,id in ipairs(c.order) do if not c.hidden[id] then out[#out+1]=M.rootEntry("shelf:"..id,M.label(id),tr("Умная полка","Smart shelf"),"folder",function()M.openShelf(ui,id)end) end end
+  for _,saved in ipairs(c.saved) do out[#out+1]=M.rootEntry("saved:"..saved.name,saved.name,tr("Сохранённые фильтры","Saved filters"),"folder",function()M.openShelf(ui,"saved",saved)end) end
+ end
+ for i=2,#items do out[#out+1]=items[i] end
+ return out
 end
 function M.showSeries(ui,g,current)
  local rows={}
@@ -302,9 +311,9 @@ function M.detach(plugin)
  if h and h.status.markBook==h.wrapper then h.status.markBook=h.raw end
  plugin.readerx_series_hook=nil
 end
-function M.openNetwork(ui,query)
+function M.openNetwork(ui,query,add_catalog)
  local host=ui.plugin.ui;local opds=host and host.opds
- if not opds or not opds.onShowOPDSCatalog then info(tr("OPDS недоступен. Включи штатный плагин OPDS в KOReader.","OPDS is unavailable. Enable KOReader's OPDS plugin."));return false end
+ if not opds or not opds.onShowOPDSCatalog then info(tr("OPDS недоступен. Включи OPDS в управлении плагинами KOReader и перезапусти приложение. Локальная библиотека продолжает работать.","OPDS unavailable. Enable OPDS in KOReader plugin management and restart. The local library remains available."));return false end
  local cfg=M.load();local root=ui.plugin:getLibraryRoot()
  if cfg.opds_root and root and require("libs/libkoreader-lfs").attributes(root,"mode")=="directory" then
   -- Explicit opt-in; use native download preference, no parallel downloader.
@@ -313,6 +322,10 @@ function M.openNetwork(ui,query)
  opds:onShowOPDSCatalog()
  local browser=opds.opds_browser
  if not browser then return false end
+ if add_catalog then
+  if type(browser.addEditCatalog)=="function" then browser:addEditCatalog()
+  else info(tr("Открой меню OPDS и выбери добавление каталога.","Open the OPDS menu and choose Add catalog.")) end
+ end
  if query and query~="" and type(browser.searchCatalog)=="function" then
   local old=browser.searchCatalog;local raw=rawget(browser,"searchCatalog")
   browser.searchCatalog=function(o,...)
@@ -324,7 +337,7 @@ function M.openNetwork(ui,query)
  end
  local callback=browser.file_downloaded_callback
  browser.file_downloaded_callback=function(file)
-  if type(file)=="string" then
+  if type(file)=="string" and type(root)=="string" and file:sub(1,#root:gsub("/+$","")+1)==root:gsub("/+$","").."/" then
    G_reader_settings:saveSetting("readerx_library_download_pending",true);G_reader_settings:flush();M.refreshRoot(ui)
   end
   if callback then return callback(file) end
