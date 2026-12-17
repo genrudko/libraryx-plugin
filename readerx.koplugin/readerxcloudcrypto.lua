@@ -119,7 +119,7 @@ local function random(n)
  return ffi.string(b,n)
 end
 function M.validPassword(p) return type(p)=="string" and #p>=12 and #p<=1024 and not p:find("%z") end
-function M.transform(input,output,password,name,encrypt)
+function M.transform(input,output,password,name,encrypt,progress)
  local available,reason=M.available();assert(available,reason)
  assert(M.validPassword(password),"encryption password must contain at least 12 bytes")
  assert(type(name)=="string" and #name<=128,"invalid archive name")
@@ -136,6 +136,8 @@ function M.transform(input,output,password,name,encrypt)
    header=assert(fi:read(36));assert(#header==36 and header:sub(1,8)==MAGIC and a.size>52,"unsupported encrypted archive")
    salt=header:sub(9,24);nonce=header:sub(25,36);remain=a.size-52
   end
+  local total=remain
+  if progress then progress(0,total) end
   key=ffi.new("unsigned char[32]")
   assert(lib.PKCS5_PBKDF2_HMAC(password,#password,salt,#salt,M.ITERATIONS,lib.EVP_sha256(),32,key)==1,"key derivation failed")
   ctx=lib.EVP_CIPHER_CTX_new();assert(ctx~=nil,"cipher allocation failed")
@@ -151,6 +153,7 @@ function M.transform(input,output,password,name,encrypt)
    assert(b and #b==count,"archive truncated");remain=remain-count
    assert(lib.EVP_CipherUpdate(ctx,buf,n,b,#b)==1,"cipher update failed")
    if n[0]>0 then assert(fo:write(ffi.string(buf,n[0]))) end
+   if progress then progress(total-remain,total) end
   end
   if not encrypt then
    local tag=fi:read(16);assert(tag and #tag==16,"missing authentication tag")

@@ -104,7 +104,7 @@ function M.request(c,password,method,suffix,headers,source,sink)
  assert(not http.PROXY,"HTTP proxy not supported for cloud backups")
  local old=https.TIMEOUT;https.TIMEOUT=30
  local n=0;local deadline=os.time()+1800
- local ok,a,b=pcall(function()
+ local ok,a,b,response_headers=pcall(function()
   local tcp=https.tcp{verify="peer",cafile=require("readerxupdater").caFile(),protocol="any",
       options={"all","no_sslv2","no_sslv3","no_tlsv1","no_tlsv1_1"}}
   headers=headers or {};headers["User-Agent"]="ReaderX-Cloud";headers["Accept-Encoding"]="identity"
@@ -144,7 +144,7 @@ function M.request(c,password,method,suffix,headers,source,sink)
    or e:find("closed",1,true) and "connection closed" or "connection/transfer"
   error("WebDAV "..method..": "..why,0)
  end
- return tonumber(b)
+ return tonumber(b),response_headers
 end
 local function expect(code,...)
  for _,x in ipairs{...} do if code==x then return end end
@@ -177,9 +177,11 @@ function M.list(c,password)
  end)
  return rows
 end
-local function digest(path)
+local function digest(path,progress)
  local f=assert(io.open(path,"rb"));local h=sha.sha256();local n=0
- while true do local b=f:read(65536);if not b then break end;n=n+#b;h(b) end
+ local size=lfs.attributes(path,"size")
+ if progress then progress(0,size) end
+ while true do local b=f:read(65536);if not b then break end;n=n+#b;h(b);if progress then progress(n,size)end end
  f:close();return h(),n
 end
 function M.work(roots)
@@ -192,7 +194,7 @@ local function cleanArchives(work)
 end
 function M.cleanup(work)
  cleanArchives(work)
- for _,s in ipairs{".status.part",".result.part",".request.part"} do
+ for _,s in ipairs{".status.part",".result.part",".request.part",".progress.part",".progress-next.part"} do
   if mode(work..s)=="file" then os.remove(work..s)end
  end
 end
@@ -208,6 +210,37 @@ function M.lastPhase(work)
  local f=io.open(p,"rb");if not f then return "startup"end
  local s=f:read(128);f:close();return s and s:match("^[%w_ %-]+$") and s or "startup"
 end
+-- A bounded, credential-free progress channel. Keep the existing phase
+-- diagnostics independent. The producer replaces a closed file, never an
+-- unlinked open descriptor. At most one sample per second plus phase changes.
+function M.reporter(work)
+ local previous,when,last_total,last_done,last_files
+ return function(phase,done,total,files,file_total)
+  if not work then return end
+  local now=os.time()
+  local complete=(total and done==total and last_done~=done) or (file_total and files==file_total and last_files~=files)
+  if previous==phase and when==now and last_total==total and not complete then return end
+  if previous~=phase then M.phase(work,phase) end
+  previous,when,last_total,last_done,last_files=phase,now,total,done,files
+  local path=work..".progress.part";local tmp=work..".progress-next.part"
+  if (mode(path) and mode(path)~="file") or (mode(tmp) and mode(tmp)~="file") then return end
+  local f=io.open(tmp,"wb")
+  if f then
+   local ok=f:write(json.encode({phase=phase,done=done,total=total,files=files,file_total=file_total}))
+   local closed=f:close()
+   if ok and closed then os.rename(tmp,path) else os.remove(tmp) end
+  end
+ end
+end
+function M.progress(work)
+ local path=work..".progress.part"
+ if mode(path)~="file" then return {phase=M.lastPhase(work)} end
+ local f=io.open(path,"rb");if not f then return {phase=M.lastPhase(work)} end
+ local raw=f:read(1024);f:close()
+ local ok,value=pcall(json.decode,raw or "")
+ if ok and type(value)=="table" and type(value.phase)=="string" then return value end
+ return {phase=M.lastPhase(work)}
+end
 local function kind(name,m)
  return (name:match("^settings%-")~=nil)==(m.compact==true)
 end
@@ -219,23 +252,29 @@ function M.upload(roots,c,password,key,name,work)
  local remote=name..(encrypted and ".rxcloud" or "")
  local stage=remote.."-"..require("readerxdevice").newId()..".part"
  local input;local staged=false
+ local report=M.reporter(work)
  local ok,result=pcall(function()
-  M.phase(work,"inspect");local m=B.inspect(path);assert(kind(name,m),"archive type mismatch")
-  if encrypted then M.phase(work,"encrypt");C.transform(path,payload,key,name,true)end
-  M.phase(work,"hash");local hash,size=digest(payload)
+  report("inspect");local m=B.inspect(path,nil,report);assert(kind(name,m),"archive type mismatch")
+  if encrypted then report("encrypt");C.transform(path,payload,key,name,true,function(n,total)report("encrypt",n,total)end)end
+  report("hash");local hash,size=digest(payload,function(n,total)report("hash",n,total)end)
   assert(size>0 and size<=C.MAX+52,"cloud archive size limit")
   input=assert(io.open(payload,"rb"))
-  M.phase(work,"upload PUT")
-  expect(M.request(c,password,"PUT",stage,{["Content-Length"]=size,["Content-Type"]="application/octet-stream",["If-None-Match"]="*"},function()return input:read(65536)end),200,201,204)
+  report("upload PUT",0,size)
+  local sent=0
+  expect(M.request(c,password,"PUT",stage,{["Content-Length"]=size,["Content-Type"]="application/octet-stream",["If-None-Match"]="*"},function()
+   local b=input:read(65536)
+   if b then sent=sent+#b;report("upload PUT",sent,size)else report("upload response")end
+   return b
+  end),200,201,204)
   staged=true;input:close();input=nil
-  M.phase(work,"verify GET")
+  report("verify GET",0,size)
   local h=sha.sha256();local n=0
-  expect(M.request(c,password,"GET",stage,nil,nil,function(b)if b then n=n+#b;assert(n<=size,"upload verification size mismatch");h(b)end;return 1 end),200)
+  expect(M.request(c,password,"GET",stage,nil,nil,function(b)if b then n=n+#b;assert(n<=size,"upload verification size mismatch");h(b);report("verify GET",n,size)end;return 1 end),200)
   assert(n==size and h()==hash,"cloud upload verification failed")
-  M.phase(work,"publish MOVE")
+  report("publish MOVE")
   expect(M.request(c,password,"MOVE",stage,{["Destination"]=c.url..remote,["Overwrite"]="F"}),201,204)
   staged=false
-  M.phase(work,"done")
+  report("done")
   return name
  end)
  if input then input:close() end
@@ -250,17 +289,27 @@ function M.download(roots,c,password,key,name,work,encrypted)
  assert(M.validName(name),"invalid archive name")
  local cipher=work..".encrypted.part";local plain=work..".plain.part";local output
  local payload=encrypted and cipher or plain
+ local report=M.reporter(work)
  local ok,result=pcall(function()
-  M.phase(work,"download GET")
+  report("download GET")
+  local remote=name..(encrypted and ".rxcloud" or "")
+  local received,total=0,nil
+  -- HEAD is optional; a server without a trustworthy size still shows bytes.
+  local head,code,headers=pcall(M.request,c,password,"HEAD",remote)
+  if head and code==200 and type(headers)=="table" then
+   local size=tonumber(headers["content-length"]);if size and size>0 and size<=C.MAX+52 and size%1==0 then total=size end
+  end
+  report("download GET",0,total)
   assert(not mode(payload),"unsafe temporary path")
   output=assert(io.open(payload,"wb"));pcall(ffi.C.chmod,payload,384)
-  expect(M.request(c,password,"GET",name..(encrypted and ".rxcloud" or ""),nil,nil,function(b)
-   if b then assert(output:write(b))end;return 1
+  expect(M.request(c,password,"GET",remote,nil,nil,function(b)
+   if b then assert(output:write(b));received=received+#b;if total and received>total then total=nil end;report("download GET",received,total)end;return 1
   end),200)
   assert(output:close());output=nil
-  if encrypted then M.phase(work,"decrypt");C.transform(cipher,plain,key,name,false)end
-  M.phase(work,"inspect")
-  assert(kind(name,B.inspect(plain)),"archive type mismatch")
+  if encrypted then report("decrypt");C.transform(cipher,plain,key,name,false,function(n,total)report("decrypt",n,total)end)end
+  report("inspect")
+  assert(kind(name,B.inspect(plain,nil,report)),"archive type mismatch")
+  report("save")
   local dest=B.folder(roots).."/"..name
   if mode(dest) then
    assert(mode(dest)=="file" and digest(dest)==digest(plain),"local archive name collision")
@@ -269,7 +318,7 @@ function M.download(roots,c,password,key,name,work,encrypted)
    local rc=ffi.C.fsync(fd);ffi.C.close(fd);assert(rc==0,"cannot sync archive")
    assert(os.rename(plain,dest),"cannot publish downloaded archive")
   end
-  M.phase(work,"done")
+  report("done")
   return name
  end)
  if output then output:close() end

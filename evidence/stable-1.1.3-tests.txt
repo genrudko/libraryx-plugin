@@ -1,0 +1,13 @@
+ReaderX Suite 1.1.3 progress qualification
+2026-12-17
+Native cloud core: 8 PASS.
+ARM stock Kindle runtime via QEMU: 8 PASS.
+SDL reader 600x800 plaintext/crypto unavailable: 6 PASS, including actual byte progress.
+SDL file manager 1236x1648 plaintext/crypto unavailable: 6 PASS, including actual byte progress.
+SDL reader 600x800 encrypted: 5 PASS.
+Local full and compact archive, portable restore, suite update/rollback: 12 PASS.
+UI progress probe checks real fractions on the widget, observes compression and ZIP verification completion,
+cloud verification, download and server response wait. Slow TLS WebDAV fixture supports HEAD.
+The ordinary cloud core fixture does not support HEAD; fallback still passes.
+QA screenshots: cloud113-plain-600x800-reader.jGpyQB/reports/progress-{compress,verify-GET,download-GET}.png
+Physical Kindle/Onyx not exercised. No production WebDAV writes/authentication or changes to credentials.

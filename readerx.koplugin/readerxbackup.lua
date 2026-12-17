@@ -86,9 +86,9 @@ function M.folder(roots)
     pcall(ffi.C.chmod,p,448)
     return p
 end
-local function digest(path)
+local function digest(path,progress)
     local f=assert(io.open(path,"rb"));local hash=sha.sha256();local size=0
-    while true do local b=f:read(65536);if not b then break end;size=size+#b;assert(size<=ONE,"file too large");hash(b) end
+    while true do local b=f:read(65536);if not b then break end;size=size+#b;assert(size<=ONE,"file too large");hash(b);if progress then progress(size) end end
     f:close();return hash(),size
 end
 local function walk(path,name,files,seen,total)
@@ -106,9 +106,10 @@ local function walk(path,name,files,seen,total)
         if seen[path] then return end
         seen[path]=true
         assert(#files<50000 and a.size<=ONE and total.bytes+a.size<=MAX,"backup exceeds limits")
-        local hash,size=digest(path);assert(size==a.size,"file changed: "..name)
+        local hash,size=digest(path,total.progress and function(n) total.progress("scan",total.bytes+n,nil,#files) end);assert(size==a.size,"file changed: "..name)
         files[#files+1]={name=name,size=size,sha256=hash,path=path,executable=type(a.permissions)=="string" and a.permissions:sub(3,3)=="x"}
         total.bytes=total.bytes+size
+        if total.progress then total.progress("scan",total.bytes,nil,#files) end
     else error("unsupported backup entry: "..path) end
 end
 local function sidecars(path,rel,roots,files,seen,total)
@@ -124,8 +125,9 @@ local function sidecars(path,rel,roots,files,seen,total)
         end
     end
 end
-function M.collect(roots)
-    local files,seen,total={},{},{bytes=0}
+function M.collect(roots,progress)
+    local files,seen,total={},{},{bytes=0,progress=progress}
+    if progress then progress("scan",0,nil,0) end
     for e in lfs.dir(roots.data) do if rootfile(e) then walk(roots.data.."/"..e,"data/"..e,files,seen,total) end end
     for _,e in ipairs{"settings","styletweaks","patches","docsettings","hashdocsettings","history"} do
         walk(roots.data.."/"..e,"data/"..e,files,seen,total)
@@ -180,8 +182,9 @@ local compact_files={
 local function compactAllowed(name)
     return compact_files[name:match("^data/(.+)$") or ""]==true
 end
-function M.collectCompact(roots)
-    local files,seen,total={},{},{bytes=0}
+function M.collectCompact(roots,progress)
+    local files,seen,total={},{},{bytes=0,progress=progress}
+    if progress then progress("scan",0,nil,0) end
     for rel in pairs(compact_files) do
         local path=roots.data.."/"..rel
         guard(path)
@@ -195,7 +198,7 @@ function M.collectCompact(roots)
     assert(#files>0,"empty settings backup")
     return files,total.bytes
 end
-local function readEntry(r,size,out)
+local function readEntry(r,size,out,progress)
     local hash=sha.sha256();local buf=ffi.new("uint8_t[65536]");local count=0
     while true do
         local n=tonumber(lib.archive_read_data(r.archive,buf,65536))
@@ -204,6 +207,7 @@ local function readEntry(r,size,out)
         count=count+n;assert(count<=size,"archive entry overflow")
         local b=ffi.string(buf,n);hash(b)
         if out then assert(out:write(b)) end
+        if progress then progress(count) end
     end
     assert(count==size,"archive entry truncated")
     return hash()
@@ -214,7 +218,7 @@ local function removeTree(path)
         assert(lfs.rmdir(path))
     elseif mode(path) then assert(os.remove(path)) end
 end
-function M.inspect(path,stage)
+function M.inspect(path,stage,progress)
     assert(mode(path)=="file","backup not a regular file")
     local r=Archive.Reader:new()
     local out
@@ -233,6 +237,9 @@ function M.inspect(path,stage)
             map[f.name]=f;folded[f.name:lower()]=true
         end
         assert(n>0,"empty manifest")
+        local checked,entries=0,0
+        local phase=stage and "extract" or "inspect"
+        if progress then progress(phase,0,total,0,n) end
         -- Manifest was consumed by extractToMemory. Continue at next header.
         for e in r:iterate(true) do
             local f=map[e.path]
@@ -243,9 +250,11 @@ function M.inspect(path,stage)
                 assert(not mode(dest),"duplicate staging path")
                 out=assert(io.open(dest,"wb"))
             end
-            local hash=readEntry(r,f.size,out)
+            local hash=readEntry(r,f.size,out,progress and function(count) progress(phase,checked+count,total,entries,n) end)
             if out then assert(out:close());out=nil end
             assert(hash==f.sha256,"SHA-256 mismatch: "..e.path)
+            checked=checked+f.size;entries=entries+1
+            if progress then progress(phase,checked,total,entries,n) end
         end
         assert(not r.err,r.err)
         for k in pairs(map) do assert(seen[k],"missing archive entry: "..k) end
@@ -256,7 +265,7 @@ function M.inspect(path,stage)
     if not ok then error(result,0) end
     return result
 end
-local function writeEntry(w,f)
+local function writeEntry(w,f,progress)
     local e=ffi.gc(lib.archive_entry_new(),lib.archive_entry_free)
     lib.archive_entry_set_pathname(e,f.name)
     lib.archive_entry_set_filetype(e,lib.AE_IFREG)
@@ -271,15 +280,16 @@ local function writeEntry(w,f)
             local b=input:read(65536);if not b then break end
             size=size+#b;assert(size<=f.size,"source grew during backup: "..f.name)
             hash(b);assert(lib.archive_write_data(w.archive,b,#b)==#b,"short ZIP write")
+            if progress then progress(size) end
         end
         assert(size==f.size and hash()==f.sha256,"source changed: "..f.name)
     end)
     input:close();assert(ok,err)
 end
-function M.create(roots,compact)
+function M.create(roots,compact,progress)
     local folder=M.folder(roots)
     local files,total
-    if compact then files,total=M.collectCompact(roots) else files,total=M.collect(roots) end
+    if compact then files,total=M.collectCompact(roots,progress) else files,total=M.collect(roots,progress) end
     local manifest={schema=1,created=os.date("!%Y-%m-%dT%H:%M:%SZ"),files={},compact=compact==true or nil}
     for _,f in ipairs(files) do manifest.files[#manifest.files+1]={name=f.name,size=f.size,sha256=f.sha256,executable=f.executable} end
     local name=(compact and "settings-" or "koreader-")..unique()..".zip";local path=folder.."/"..name;local tmp=path..".part"
@@ -288,9 +298,16 @@ function M.create(roots,compact)
     local ok,err=xpcall(function()
         assert(w:open(tmp,"zip"),w.err)
         assert(w:addFileFromMemory("manifest.json",json.encode(manifest)),w.err)
-        for _,f in ipairs(files) do writeEntry(w,f) end
+        local written,entries=0,0
+        if progress then progress("compress",0,total,0,#files) end
+        for _,f in ipairs(files) do
+            writeEntry(w,f,progress and function(count) progress("compress",written+count,total,entries,#files) end)
+            written=written+f.size;entries=entries+1
+            if progress then progress("compress",written,total,entries,#files) end
+        end
         assert(lib.archive_write_close(w.archive)==lib.ARCHIVE_OK,"ZIP close failed");w.archive=nil
-        M.inspect(tmp)
+        M.inspect(tmp,nil,progress)
+        if progress then progress("save") end
         local fd=ffi.C.open(tmp,ffi.C.O_RDONLY);assert(fd>=0,"cannot sync backup")
         local rc=ffi.C.fsync(fd);ffi.C.close(fd);assert(rc==0,"backup sync failed")
         pcall(ffi.C.chmod,tmp,384)
@@ -321,12 +338,12 @@ function M.pruneCompact(roots,keep,protected)
         end
     end
 end
-function M.prepare(roots,name,portable)
+function M.prepare(roots,name,portable,progress)
     local compact=type(name)=="string" and name:match("^settings%-%d+%-%d+%-%x+%.zip$")~=nil
     assert(compact or (type(name)=="string" and name:match("^koreader%-%d+%-%d+%-%x+%.zip$")),"invalid backup filename")
     local folder=M.folder(roots)
     local stage=folder.."/restore-"..unique();assert(not mode(stage));mkdir(stage)
-    local ok,manifest=pcall(M.inspect,folder.."/"..name,stage)
+    local ok,manifest=pcall(M.inspect,folder.."/"..name,stage,progress)
     if not ok then removeTree(stage);error(manifest,0) end
     if compact~=(manifest.compact==true) then removeTree(stage);error("backup type mismatch",0) end
     return {roots=roots,stage=stage,manifest=manifest,portable=portable==true}

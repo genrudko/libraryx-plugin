@@ -6,7 +6,7 @@ local sha=require("ffi/sha2")
 local json=require("json")
 local Archive=require("ffi/archiver")
 local lib=ffi.loadlib("archive","13")
-local M={VERSION="1.1.2"}
+local M={VERSION="1.1.3"}
 -- PluginLoader may use an absolute external-storage path on Android.
 -- Resolve relative source paths once, while loading, not at request time.
 local source=debug.getinfo(1,"S").source
@@ -160,11 +160,12 @@ local function checktree(stage,version)
  local meta=read(stage.."/readerx.koplugin/_meta.lua",16384)
  assert(meta:match('version%s*=%s*"([^"]+)"')==version,"release version does not match package")
 end
-function M.extract(zip,stage,version)
+function M.extract(zip,stage,version,progress)
  local r=Archive.Reader:new();local out;local files={}
  local ok,err=xpcall(function()
   assert(r:open(zip),r.err)
   local seen,total,n={},0,0
+  if progress then progress("update extract",0,nil,0)end
   local buf=ffi.new("uint8_t[65536]")
   for e in r:iterate() do
    local path=e.path;local size=tonumber(e.size)
@@ -183,6 +184,7 @@ function M.extract(zip,stage,version)
    end
    assert(got==size and out:close(),"short archive entry");out=nil
    files[#files+1]={path=path,sha=hash(),size=size}
+   if progress then progress("update extract",total,nil,n)end
   end
   assert(not r.err,r.err);checktree(stage,version)
  end,debug.traceback)
@@ -190,7 +192,7 @@ function M.extract(zip,stage,version)
  if not ok then error(err,0) end
  return files
 end
-function M.prepare(paths,m,request)
+function M.prepare(paths,m,request,progress)
  M.validate(m);assert(M.newer(m.version,M.VERSION),"update is not newer")
  local tx=paths.work.."/incoming-"..nonce();guard(tx);assert(not mode(tx));mkdir(tx)
  local zip=tx.."/suite.zip";local stage=tx.."/new";mkdir(stage)
@@ -199,14 +201,16 @@ function M.prepare(paths,m,request)
   local n=0;local h=sha.sha256()
   out=assert(io.open(zip,"wb"))
   local fetch=request or M.request
+  if progress then progress("update download",0,m.size)end
   fetch(BASE..m.file,function(chunk)
-   if chunk then n=n+#chunk;assert(n<=m.size,"download exceeds manifest");assert(out:write(chunk));h(chunk) end
+   if chunk then n=n+#chunk;assert(n<=m.size,"download exceeds manifest");assert(out:write(chunk));h(chunk);if progress then progress("update download",n,m.size)end end
    return 1
   end)
   assert(out:close());out=nil
   assert(n==m.size and h()==m.sha256,"download SHA-256/size mismatch")
+  if progress then progress("save")end
   syncfile(zip)
-  local files=M.extract(zip,stage,m.version)
+  local files=M.extract(zip,stage,m.version,progress)
   return {paths=paths,tx=tx,stage=stage,version=m.version,files=files}
  end,debug.traceback)
  if out then out:close() end

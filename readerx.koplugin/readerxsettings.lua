@@ -1148,7 +1148,9 @@ function C:page(frame,v)
   choice("compact_retention",t("Хранить последних копий","Keep recent backups"),o.keep,keep,function(n)M.set("keep",n)end)
   note("compact_last",t("Последняя копия","Last backup"),o.last>0 and os.date("%Y-%m-%d %H:%M",o.last) or "—")
   action("compact_create",t("Создать копию сейчас","Create backup now"),function()self:confirm(t("Создать локальный незашифрованный архив настроек?","Create local unencrypted settings archive?"),function()
-   local ok,path=M.create(r);self:info(ok and path or t("Не удалось создать копию: ","Backup failed: ")..tostring(path));v:refresh()
+   local called,ok,path=require("readerxprogress").run(self,function(progress)return M.create(r,progress)end)
+   if not called then path=ok;ok=false end
+   self:info(ok and path or t("Не удалось создать копию: ","Backup failed: ")..tostring(path));v:refresh()
   end)end)
   nav("compact_backups",t("Восстановить компактную копию","Restore compact backup"),"compact_backups")
   nav("cloud_backups",t("Облачные бэкапы","Cloud backups"),"cloud_backups")
@@ -1173,9 +1175,9 @@ function C:page(frame,v)
   note("backup_scope",t("Локальная резервная копия","Local backup"),t("ZIP: настройки, шрифты, профили, LibraryX, ReaderX и Deluxe-Sync. Боковые файлы .sdr в папке LibraryX входят; сами книги и .sdr вне неё — нет.","ZIP: settings, fonts, profiles, LibraryX, ReaderX and Deluxe-Sync. Sidecars inside the LibraryX folder are included; books and sidecars outside it are excluded."))
   action("create_full",t("Создать полный бэкап","Create full backup"),function()
    self:confirm(t("Архив не зашифрован и может содержать пароли и токены. Храни его локально. Создать?","The archive is not encrypted and may contain passwords and tokens. Keep it private. Create?"),function()
-    local ok,path,n,size=pcall(function()
+    local ok,path,n,size=require("readerxprogress").run(self,function(progress)
      r.ui:saveSettings()
-     return B.create(roots)
+     return B.create(roots,false,progress)
     end)
     if ok then self:info(t("Бэкап создан и проверен: ","Backup created and verified: ")..path.."\n"..n..t(" файлов"," files").." · "..string.format("%.1f MiB",size/1048576))
     else self:info(t("Ошибка бэкапа: ","Backup failed: ")..tostring(path)) end
@@ -1210,7 +1212,7 @@ function C:page(frame,v)
     t("Восстановить архив вместе с идентификаторами и очередью? Только для восстановления этой же читалки. Используй только свой доверенный бэкап.","Restore the archive including identifiers and queue? Only for recovery of this same reader. Use only your trusted backup.")
    if a.compact and not portable then msg=t("Восстановить настройки этой же читалки? Идентификаторы будут взяты из архива, очередь и код останутся. Используй только свой доверенный бэкап.","Restore settings of this same reader? IDs come from the archive; queue and code remain. Use only your trusted backup.") end
    self:confirm(msg,function()
-    local ok,plan=pcall(B.prepare,roots,a.name,portable)
+    local ok,plan=require("readerxprogress").run(self,function(progress)return B.prepare(roots,a.name,portable,progress)end,t("Подготовка восстановления","Preparing restore"))
     if not ok then return self:info(t("Архив не восстановлен: ","Restore failed: ")..tostring(plan)) end
     if r.ui.saveSettings then r.ui:saveSettings() else UI:broadcastEvent(Event:new("FlushSettings"));G_reader_settings:flush() end
     B.schedule(plan)
@@ -1296,7 +1298,8 @@ function C:page(frame,v)
     r.ui:saveSettings()
     local M=require("readerxmaintenance")
     if M.options().before then
-     local good,why=M.create(r)
+     local called,good,why=require("readerxprogress").run(self,function(progress)return M.create(r,progress)end)
+     if not called then why=good;good=false end
      if not good then if plan.tx then U.discard(plan) end;error(t("Обновление отменено: не создан бэкап настроек. ","Update cancelled: settings backup failed. ")..tostring(why)) end
     end
     U.schedule(plan);self:forceClose()
@@ -1317,9 +1320,12 @@ function C:page(frame,v)
     action("install_update",t("Скачать и установить","Download and install"),function()
      if not ready() then return end
      self:confirm(t("Обновить все три плагина и перезапустить KOReader? Настройки и книги не заменяются. Предыдущий комплект сохранится для отката.","Update all three plugins and restart KOReader? Settings and books are untouched. The previous suite is retained for rollback."),function()
-      busy(t("Скачиваю и проверяю комплект…","Downloading and verifying suite…"),function()
-       local plan=U.prepare(paths,m)
-       restart(plan)
+      require("ui/network/manager"):runWhenOnline(function()
+       if r.closed then return end
+       local good,plan=require("readerxprogress").run(self,function(progress)return U.prepare(paths,m,nil,progress)end,t("Обновление ReaderX Suite","ReaderX Suite update"))
+       if good then good,plan=pcall(restart,plan)end
+       if not good then self:info(t("Ошибка обновления: ","Update failed: ")..tostring(plan))end
+       if not r.closed then self:refresh()end
       end)
      end)
     end,string.format("%.0f KiB",m.size/1024),U.newer(m.version,U.VERSION))
@@ -1333,7 +1339,7 @@ function C:page(frame,v)
   end
  elseif route=="about" then
   title=t("О ReaderX","About ReaderX")
-  note("version","ReaderX 1.1.2",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("version","ReaderX 1.1.3",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
   note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
   note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
  else

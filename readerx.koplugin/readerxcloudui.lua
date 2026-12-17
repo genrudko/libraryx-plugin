@@ -102,6 +102,7 @@ function M.runConnected(c,v,Cloud,roots,config,op,password,key,name,encrypted,do
   ["hash"]=t(c,"Контрольная сумма","Checksum"),["upload PUT"]=t(c,"Загрузка на сервер (PUT)","Upload (PUT)"),
   ["verify GET"]=t(c,"Проверка загруженных данных (GET)","Verify uploaded data (GET)"),
   ["publish MOVE"]=t(c,"Публикация архива (MOVE)","Publish archive (MOVE)"),
+  ["upload response"]=t(c,"Ожидание ответа сервера","Waiting for server response"),["save"]=t(c,"Сохранение на устройстве","Saving on device"),
   ["download GET"]=t(c,"Скачивание (GET)","Download (GET)"),["decrypt"]=t(c,"Расшифровка","Decryption"),
   ["list PROPFIND"]=t(c,"Запрос списка WebDAV (PROPFIND)","WebDAV listing (PROPFIND)"),["done"]=t(c,"Получение результата","Receiving result")
  }
@@ -109,12 +110,14 @@ function M.runConnected(c,v,Cloud,roots,config,op,password,key,name,encrypted,do
   -- Use the simple-string contract instead of serializing arbitrary Lua
   -- return values. On Kindle, exec a fresh bundled LuaJIT inside the
   -- cancellable process group, isolating libcrypto/LuaSec/libarchive state.
+  local dialog,close_progress=require("readerxprogress").watch(c,Cloud,work,t(c,"Облачные бэкапы","Cloud backups"))
   local called,finished,raw=pcall(Trap.dismissableRunInSubprocess,Trap,function()
    if fresh then
     return require("readerxcloudworker").run(Cloud,task,work)
    end
    return Cloud.dispatch(task,work)
-  end,t(c,"Облачная копия: выполняется операция. Нажми для отмены.","Cloud backup operation in progress. Tap to cancel."),true)
+  end,dialog,true)
+  close_progress()
   local phase=Cloud.lastPhase(work)
   -- If the child wrote a result but the native pipe produced no output,
   -- recover its explicit outcome before removing temporary files.
@@ -192,14 +195,11 @@ function M.page(c,frame,v,h)
   -- Create the verified ZIP in the same UI tick as the final settings
   -- flush, as the existing local backup does. A forked snapshot races
   -- with parent timers and SQLite writes. Only encryption/network fork.
-  local progress=require("ui/widget/infomessage"):new{text=t("Создаётся и проверяется локальный архив…","Creating and verifying the local archive…")}
-  UI:show(progress);UI:forceRePaint()
-  local good,path=pcall(function()
+  local good,path=require("readerxprogress").run(c,function(progress)
    if r.ui.saveSettings then r.ui:saveSettings()else UI:broadcastEvent(require("ui/event"):new("FlushSettings"))end
    G_reader_settings:flush()
-   return B.create(roots,compact)
+   return B.create(roots,compact,progress)
   end)
-  UI:close(progress)
   if not good then return c:info(t("Не удалось создать локальный архив: ","Could not create the local archive: ")..tostring(path))end
   local name=path:match("([^/]+)$")
   M.run(c,v,Cloud,roots,config,"upload",password,key,name,encrypted,function(n)

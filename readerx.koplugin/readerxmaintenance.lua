@@ -14,7 +14,7 @@ function M.set(k,v)
     else return false end
     G_reader_settings:saveSetting(K..k,v);G_reader_settings:flush();return true
 end
-function M.create(r)
+function M.create(r,progress)
     if r.closed or r.compact_running then return false,"busy" end
     if r.styles and r.styles.preview_active then return false,"style preview" end
     if r.sync_bridge and r.sync_bridge:isBusy() then return false,"sync busy" end
@@ -23,7 +23,7 @@ function M.create(r)
         r.ui:saveSettings()
         G_reader_settings:flush()
         local roots=B.roots(r.ui.libraryx)
-        local file,count,bytes=B.create(roots,true)
+        local file,count,bytes=B.create(roots,true,progress)
         G_reader_settings:saveSetting(K.."last_v1",os.time());G_reader_settings:flush()
         pcall(B.pruneCompact,roots,M.options().keep,file)
         return file,count,bytes
