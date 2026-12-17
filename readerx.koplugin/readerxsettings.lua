@@ -393,7 +393,7 @@ function C:page(frame,v)
    nav("cloud_backups",t("Облачные бэкапы ReaderX","ReaderX cloud backups"),"cloud_backups",nil,t("Доступно и без открытой книги","Available without an open book"))
    if not self.library_only then nav("suite_updates",t("Обновление ReaderX Suite","ReaderX Suite update"),"updates")
    else note("suite_updates",t("Обновление ReaderX Suite","ReaderX Suite update"),t("Открой книгу и раздел обновлений ReaderX.","Open a book and the ReaderX update page.")) end
-   note("library_version","LibraryX 2.1.0",t("В составе ReaderX Suite","Included in ReaderX Suite"))
+   note("library_version","LibraryX 2.2.0",t("В составе ReaderX Suite","Included in ReaderX Suite"))
    action("library_reset",t("Сбросить настройки библиотеки","Reset library settings"),function()
     self:confirm(t("Сбросить параметры каталога LibraryX? Книги, индекс и сохранённые полки не удаляются.","Reset LibraryX catalog settings? Books, index and saved shelves are not deleted."),function()
      S.resetAll();if lx.library_ui then lx.library_ui:refreshRoot() end
@@ -1339,7 +1339,7 @@ function C:page(frame,v)
   end
  elseif route=="about" then
   title=t("О ReaderX","About ReaderX")
-  note("version","ReaderX 1.1.3",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
+  note("version","ReaderX 1.1.4",t("Единый центр настроек для KOReader.","Unified settings center for KOReader."))
   note("native",t("Независимый плагин","Independent plugin"),t("Не изменяет исходные файлы KOReader. LibraryX и Deluxe-Sync работают отдельно.","Does not modify KOReader source files. LibraryX and Deluxe-Sync remain independent."))
   note("help",t("Управление","Navigation"),t("Назад — один уровень. × — выход. Свайп и стрелки внизу — страницы. Удержание пункта — полная подпись.","Back goes one level. × exits. Swipe or footer arrows change pages. Hold a row for its full label."))
  else

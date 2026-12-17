@@ -1,0 +1,25 @@
+ReaderX Suite 1.1.4 / LibraryX 2.2.0: independent entity favorites
+2026-12-17/18
+Research recovered earlier LibraryX parity docs and AlReaderX decompiled
+UnitLibrarySimple, AdapterLibrarySimple, UnitOpenFavor, PopupDialogCollection,
+TBase from the preserved APK research. The older source confirms book
+categories and separate folder bookmarks; exact newer AlReaderX group-favorite
+presentation was not established. The owner explicitly described authors,
+series and folders as favorite targets. Suite reuses its existing six
+renameable categories and shared library surface; no bulk marking of books.
+Actual SQLite v6 from previous Suite -> v7: 6 PASS, includes old book ID,
+progress, two categories, folder bookmark and remote source, independent
+group membership, rescan, restart, new local/remote books, source toggle,
+verified full ZIP backup and extraction of database.
+SDL actual LibraryX surface on 600x800 reader: 7 PASS.
+SDL actual LibraryX surface on 1236x1648 file manager: 7 PASS.
+Loopback TLS remote library core against candidate ZIP/schema v7: 6 PASS.
+Suite update install/rollback/redo and unsafe archive refusal: 3 PASS.
+UI tests exercise real list row holds, context popup, category checkbox
+selection, navigation, mixed view search and removal refresh. Screenshots
+reviewed: favorites-ui-600x800.5NBRqw and favorites-ui-1236x1648.j6nINb,
+reports/author-categories.png and reports/mixed-favorites.png.
+No physical readers or production credentials used.
+Folder favorites use local catalog paths; no separate remote folder-tree
+feature, no cached-file paths as favorites. Global and author-scoped series
+remain distinct. Standalone upstream LibraryX pinned base is unchanged.

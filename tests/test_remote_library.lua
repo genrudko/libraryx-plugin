@@ -9,7 +9,7 @@ local B=require("readerxbackup")
 require("readerxupdater").caFile=function()return assert(os.getenv("RX_CA"))end
 local s=R.addSource(repo, "QA library",assert(os.getenv("RX_DAV")),"qa","synthetic-library-password",true)
 assert(R.password(s)=="synthetic-library-password")
-assert(tonumber(repo.storage:open():rowexec("PRAGMA user_version;"))==6)
+assert(tonumber(repo.storage:open():rowexec("PRAGMA user_version;"))==tonumber(os.getenv("RX_SCHEMA_VERSION") or 6))
 assert(not pcall(H.config,"http://host.example/","qa"))
 assert(not pcall(H.config,"https://host.example/%2e%2e/","qa"))
 assert(not pcall(H.config,"https://host.example/a%2fb/","qa"))

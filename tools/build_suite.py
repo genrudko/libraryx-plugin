@@ -82,6 +82,8 @@ end
     patch_libraryx(files,ROOT)
     from patch_libraryx_v21 import patch as patch_remote
     patch_remote(files,ROOT)
+    from patch_libraryx_v22 import patch as patch_favorites
+    patch_favorites(files,ROOT)
     with ZipFile(a.output,'w',ZIP_DEFLATED,compresslevel=9) as z:
         for name,data in sorted(files.items()):z.writestr(name,data)
     with ZipFile(a.output) as z:
