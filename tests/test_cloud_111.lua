@@ -32,9 +32,33 @@ local function exec(t,mode)
  return x,phase
 end
 assert(K.available())
+local oldRemove,oldOpen,oldAttributes=os.remove,io.open,lfs.symlinkattributes
+local function noRequest(p)
+ assert(not tostring(p):match("%.request%.part$"),"worker request must never touch filesystem")
+end
+os.remove=function(p,...)noRequest(p);return oldRemove(p,...)end
+io.open=function(p,...)noRequest(p);return oldOpen(p,...)end
+lfs.symlinkattributes=function(p,...)noRequest(p);return oldAttributes(p,...)end
+local cleanup=C.cleanup
+-- Legacy cleanup scans for old request files; this is outside worker
+-- transport, so restore API temporarily only for the cleanup itself.
+C.cleanup=function(work)
+ os.remove,io.open,lfs.symlinkattributes=oldRemove,oldOpen,oldAttributes
+ cleanup(work)
+end
+local large=task("test",nil,true)
+large.padding=string.rep("synthetic",3000)
+local big=exec(large)
+assert(big.ok,json.encode(big))
+C.cleanup=cleanup
+print("PASS large request without filesystem access to request path")
 local x,phase=exec(task("test",nil,true),"failure")
 assert(not x.ok and x.error:find("worker exit",1,true) and phase=="worker startup")
 print("PASS fresh worker abnormal exit has explicit diagnostic")
+x,phase=exec(large,"failure")
+assert(not x.ok and x.error:find("worker exit",1,true))
+print("PASS large request with early worker exit cannot SIGPIPE parent")
+
 x,phase=exec(task("test",nil,true,"wrong"));assert(not x.ok and x.error:find("HTTP 401",1,true) and phase=="list PROPFIND",json.encode(x))
 print("PASS fresh worker real TLS/HTTP authentication error retains phase")
 assert(exec(task("test",nil,true)).ok)

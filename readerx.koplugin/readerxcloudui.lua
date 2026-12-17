@@ -129,6 +129,7 @@ function M.runConnected(c,v,Cloud,roots,config,op,password,key,name,encrypted,do
   c.cloud_running=false
   Cloud.cleanup(work)
   if v.closed then return end
+  v:refresh()
   if not called then return info(c,"Не удалось запустить облачную операцию.","Could not start the cloud operation.")end
   if not finished then return info(c,"Операция отменена. Готовые локальные копии сохранены; незавершённая загрузка не показывается в облаке.","Cancelled. Finished local backups remain; incomplete uploads are not listed in the cloud.")end
   if not parsed or not result.ok then

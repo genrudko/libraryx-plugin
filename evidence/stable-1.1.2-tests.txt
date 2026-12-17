@@ -1,0 +1,44 @@
+ReaderX Suite 1.1.2
+fcca35d523edddafb08d4c3e0c872f192b9c1818e17c71317be910a91a52c9e3  artifacts/ReaderX-Suite-1.1.2.zip
+
+--- cloud112-native ---
+PASS large request without filesystem access to request path
+PASS fresh worker abnormal exit has explicit diagnostic
+PASS large request with early worker exit cannot SIGPIPE parent
+PASS fresh worker real TLS/HTTP authentication error retains phase
+PASS fresh worker encrypted compact and full upload, readback and MOVE
+PASS plain and encrypted formats coexist, crypto not called for plain, duplicate protected
+PASS both formats restored with original bytes, wrong key rejected; plaintext independent of crypto
+PASS no credential file or worker request in backups; transient files cleaned
+
+--- cloud112-arm ---
+PASS large request without filesystem access to request path
+PASS fresh worker abnormal exit has explicit diagnostic
+PASS large request with early worker exit cannot SIGPIPE parent
+PASS fresh worker real TLS/HTTP authentication error retains phase
+PASS fresh worker encrypted compact and full upload, readback and MOVE
+PASS plain and encrypted formats coexist, crypto not called for plain, duplicate protected
+PASS both formats restored with original bytes, wrong key rejected; plaintext independent of crypto
+PASS no credential file or worker request in backups; transient files cleaned
+
+--- cloud112-ui ---
+PASS WebDAV credentials automatically persist and encryption default remains on
+PASS explicit toggle off enables plain backup even without crypto; survives reload
+PASS actual UI plaintext compact backup without any password prompt
+PASS actual UI full ZIP uploaded, listed, downloaded, checked and restore selection reached
+PASS only real 401 clears saved password; replacement persisted by one-entry form
+PASS TOTAL 5
+PASS cloud menu, endpoint form and contextual help through actual taps
+PASS connection check uses configured session password
+PASS compact cloud create via real encrypted background transfer
+PASS full cloud backup via actual UI, including installed plugins and fonts
+PASS cloud full archive downloaded, decrypted and inspected; native restore mode selection
+PASS TOTAL 5
+PASS WebDAV credentials automatically persist and encryption default remains on
+PASS explicit toggle off enables plain backup even without crypto; survives reload
+PASS actual UI plaintext compact backup without any password prompt
+PASS actual UI full ZIP uploaded, listed, downloaded, checked and restore selection reached
+PASS only real 401 clears saved password; replacement persisted by one-entry form
+PASS TOTAL 5
+
+Physical Kindle screenshot from 1.1.1 localizes failure to writing the open, unlinked request file, not WebDAV. Actual errno unknown; filesystem unlink behavior is a hypothesis, not a confirmed physical diagnosis. The 1.1.2 socketpair transport entirely avoids a request file. ARM QEMU tests use the stock Kindle LuaJIT binary and test launcher; SDL UI QA explicitly selects fresh worker path and fixture CA in isolated runtime. No production password, file writes, or physical reader testing.
