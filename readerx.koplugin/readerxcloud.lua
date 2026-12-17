@@ -1,6 +1,6 @@
 -- Explicit HTTPS WebDAV cloud backup. Optional local-only credentials, never archived.
 -- Never trust a returned href as a URL; filenames are validated and appended
--- to the configured collection. Upload only encrypted bytes; no remote deletes
+-- to the configured collection. Plain ZIP only with explicit opt-out; no remote deletes
 -- except our own uncommitted upload staging object.
 local lfs=require("libs/libkoreader-lfs")
 local ffi=require("ffi")
@@ -48,6 +48,7 @@ function M.load(roots)
   local x=json.decode(s);local cfg=M.config(x.url,x.user)
   local memory=session[p]
   if memory and memory.binding~=binding(cfg) then session[p]=nil;memory=nil end
+  cfg.encrypt=x.encrypt~=false
   cfg.remember_password=validPassword(x.password)
   cfg.remember_key=C.validPassword(x.key)
   if cfg.remember_password then cfg.password=x.password end
@@ -66,8 +67,8 @@ function M.save(roots,url,user,options)
  assert(options.key==nil or C.validPassword(options.key),"invalid archive encryption password")
  assert(not mode(p) or mode(p)=="file","unsafe cloud config")
  assert(not mode(p..".part"),"unsafe cloud config temporary file")
- local obj={url=c.url,user=c.user}
- if options.remember_password and options.password~=nil then obj.password=options.password end
+ local obj={url=c.url,user=c.user,encrypt=options.encrypt~=false}
+ if options.remember_password~=false and options.password~=nil then obj.password=options.password end
  if options.remember_key and options.key~=nil then obj.key=options.key end
  local encoded=json.encode(obj)
  local fd=ffi.C.open(p..".part",bit.bor(ffi.C.O_WRONLY,ffi.C.O_CREAT,ffi.os=="OSX" and 2048 or 128),ffi.cast("unsigned int",384))
@@ -134,13 +135,27 @@ function M.request(c,password,method,suffix,headers,source,sink)
    end}
  end)
  https.TIMEOUT=old
- -- Do not propagate raw URLs, credentials, response bodies or TLS internals.
- assert(ok and a and tonumber(b),"HTTPS connection or certificate verification failed")
+ -- Report a safe category rather than raw URL, header, or password.
+ if not (ok and a and tonumber(b)) then
+  local e=tostring(ok and b or a):lower()
+  local why=e:find("timeout",1,true) and "timeout"
+   or (e:find("certificate",1,true) or e:find("tls",1,true) or e:find("ssl",1,true)) and "TLS/certificate"
+   or (e:find("host",1,true) or e:find("name resolution",1,true)) and "DNS/hostname"
+   or e:find("closed",1,true) and "connection closed" or "connection/transfer"
+  error("WebDAV "..method..": "..why,0)
+ end
  return tonumber(b)
 end
 local function expect(code,...)
  for _,x in ipairs{...} do if code==x then return end end
  error("WebDAV HTTP "..tostring(code),0)
+end
+function M.remoteInfo(remote)
+ if type(remote)~="string" then return nil end
+ local name=remote:match("^(.*)%.rxcloud$")
+ local encrypted=name~=nil;name=name or remote
+ if not M.validName(name)then return nil end
+ return name,encrypted
 end
 function M.list(c,password)
  local body='<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>'
@@ -153,8 +168,8 @@ function M.list(c,password)
  local rows,seen={},{}
  local xml=table.concat(chunks)
  for href in xml:gmatch("<[%w_:%.-]*href%s*[^>]*>([^<]+)</[%w_:%.-]*href%s*>") do
-  local name=href:match("/([^/]+)%.rxcloud$") or href:match("^([^/]+)%.rxcloud$")
-  if M.validName(name) and not seen[name] then seen[name]=true;rows[#rows+1]=name;assert(#rows<=1000,"cloud catalog limit")end
+  local remote=href:match("/([^/]+)$") or href
+  if M.remoteInfo(remote) and not seen[remote] then seen[remote]=true;rows[#rows+1]=remote;assert(#rows<=1000,"cloud catalog limit")end
  end
  table.sort(rows,function(a,b)
   local x,y=a:match("%-(%d+%-%d+)%-"),b:match("%-(%d+%-%d+)%-")
@@ -170,50 +185,81 @@ end
 function M.work(roots)
  return B.folder(roots).."/cloud-"..require("readerxdevice").newId()
 end
-function M.cleanup(work)
+local function cleanArchives(work)
  for _,s in ipairs{".encrypted.part",".plain.part"} do
   if mode(work..s)=="file" then os.remove(work..s) end
  end
+end
+function M.cleanup(work)
+ cleanArchives(work)
+ for _,s in ipairs{".status.part",".result.part",".request.part"} do
+  if mode(work..s)=="file" then os.remove(work..s)end
+ end
+end
+function M.phase(work,value)
+ if not work then return end
+ local p=work..".status.part"
+ if mode(p) and mode(p)~="file" then return end
+ local f=io.open(p,"wb");if f then f:write(value);f:close()end
+end
+function M.lastPhase(work)
+ local p=work..".status.part"
+ if mode(p)~="file"then return "startup" end
+ local f=io.open(p,"rb");if not f then return "startup"end
+ local s=f:read(128);f:close();return s and s:match("^[%w_ %-]+$") and s or "startup"
 end
 local function kind(name,m)
  return (name:match("^settings%-")~=nil)==(m.compact==true)
 end
 function M.upload(roots,c,password,key,name,work)
  assert(M.validName(name),"invalid archive name")
- local path=B.folder(roots).."/"..name;local m=B.inspect(path);assert(kind(name,m),"archive type mismatch")
- local encrypted=work..".encrypted.part";local remote=name..".rxcloud";local stage=remote.."-"..require("readerxdevice").newId()..".part"
+ local path=B.folder(roots).."/"..name
+ local encrypted=c.encrypt~=false
+ local payload=encrypted and work..".encrypted.part" or path
+ local remote=name..(encrypted and ".rxcloud" or "")
+ local stage=remote.."-"..require("readerxdevice").newId()..".part"
  local input;local staged=false
  local ok,result=pcall(function()
-  C.transform(path,encrypted,key,name,true)
-  local hash,size=digest(encrypted)
-  input=assert(io.open(encrypted,"rb"))
+  M.phase(work,"inspect");local m=B.inspect(path);assert(kind(name,m),"archive type mismatch")
+  if encrypted then M.phase(work,"encrypt");C.transform(path,payload,key,name,true)end
+  M.phase(work,"hash");local hash,size=digest(payload)
+  assert(size>0 and size<=C.MAX+52,"cloud archive size limit")
+  input=assert(io.open(payload,"rb"))
+  M.phase(work,"upload PUT")
   expect(M.request(c,password,"PUT",stage,{["Content-Length"]=size,["Content-Type"]="application/octet-stream",["If-None-Match"]="*"},function()return input:read(65536)end),200,201,204)
   staged=true;input:close();input=nil
+  M.phase(work,"verify GET")
   local h=sha.sha256();local n=0
   expect(M.request(c,password,"GET",stage,nil,nil,function(b)if b then n=n+#b;assert(n<=size,"upload verification size mismatch");h(b)end;return 1 end),200)
   assert(n==size and h()==hash,"cloud upload verification failed")
+  M.phase(work,"publish MOVE")
   expect(M.request(c,password,"MOVE",stage,{["Destination"]=c.url..remote,["Overwrite"]="F"}),201,204)
   staged=false
+  M.phase(work,"done")
   return name
  end)
  if input then input:close() end
  if staged then pcall(M.request,c,password,"DELETE",stage) end
- M.cleanup(work)
+ cleanArchives(work)
  if not ok then error(result,0) end
  return result
 end
-function M.download(roots,c,password,key,name,work)
- local available,reason=C.available();assert(available,reason)
+function M.download(roots,c,password,key,name,work,encrypted)
+ if encrypted==nil then encrypted=true end
+ if encrypted then local available,reason=C.available();assert(available,reason)end
  assert(M.validName(name),"invalid archive name")
- local encrypted=work..".encrypted.part";local plain=work..".plain.part";local output
+ local cipher=work..".encrypted.part";local plain=work..".plain.part";local output
+ local payload=encrypted and cipher or plain
  local ok,result=pcall(function()
-  assert(not mode(encrypted),"unsafe temporary path")
-  output=assert(io.open(encrypted,"wb"));pcall(ffi.C.chmod,encrypted,384)
-  expect(M.request(c,password,"GET",name..".rxcloud",nil,nil,function(b)
+  M.phase(work,"download GET")
+  assert(not mode(payload),"unsafe temporary path")
+  output=assert(io.open(payload,"wb"));pcall(ffi.C.chmod,payload,384)
+  expect(M.request(c,password,"GET",name..(encrypted and ".rxcloud" or ""),nil,nil,function(b)
    if b then assert(output:write(b))end;return 1
   end),200)
   assert(output:close());output=nil
-  C.transform(encrypted,plain,key,name,false)
+  if encrypted then M.phase(work,"decrypt");C.transform(cipher,plain,key,name,false)end
+  M.phase(work,"inspect")
   assert(kind(name,B.inspect(plain)),"archive type mismatch")
   local dest=B.folder(roots).."/"..name
   if mode(dest) then
@@ -223,11 +269,30 @@ function M.download(roots,c,password,key,name,work)
    local rc=ffi.C.fsync(fd);ffi.C.close(fd);assert(rc==0,"cannot sync archive")
    assert(os.rename(plain,dest),"cannot publish downloaded archive")
   end
+  M.phase(work,"done")
   return name
  end)
  if output then output:close() end
- M.cleanup(work)
+ cleanArchives(work)
  if not ok then error(result,0) end
  return result
+end
+-- Explicit structured outcome, no LuaJIT buffer/table.pack dependency.
+function M.dispatch(task,work)
+ local ok,result=pcall(function()
+  local cfg=M.config(task.url,task.user);cfg.encrypt=task.encrypt~=false
+  M.phase(work,"startup")
+  if task.op=="list" or task.op=="test" then
+   M.phase(work,"list PROPFIND")
+   if task.op=="test"then return M.test(cfg,task.password)end
+   return M.list(cfg,task.password)
+  elseif task.op=="upload" then
+   return M.upload(task.roots,cfg,task.password,task.key,task.name,work)
+  elseif task.op=="download" then
+   return M.download(task.roots,cfg,task.password,task.key,task.name,work,task.encrypt~=false)
+  end
+  error("unknown cloud operation",0)
+ end)
+ return json.encode(ok and {ok=true,result=result} or {ok=false,error=tostring(result):sub(1,2048),phase=M.lastPhase(work)})
 end
 return M

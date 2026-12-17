@@ -9,9 +9,9 @@ write(roots.data.."/settings.reader.lua","return { language='ru' }")
 local url="https://test.example/dav/"
 local path=roots.data.."/readerx-cloud.json"
 C.save(roots,url,"qa")
-assert(C.load(roots).password==nil)
+assert(C.load(roots).password==nil and C.load(roots).encrypt==true)
 local secret="synthetic webdav secret";local key="synthetic archive encryption key"
-C.save(roots,url,"qa",{password=secret,key=key})
+C.save(roots,url,"qa",{password=secret,key=key,remember_password=false})
 assert(C.load(roots).password==secret and C.load(roots).key==key)
 assert(not read(path):find(secret,1,true) and not read(path):find(key,1,true))
 C.forgetSession(roots);assert(C.load(roots).password==nil and C.load(roots).key==nil)
@@ -31,4 +31,10 @@ C.save(roots,url,"qa",{password=secret,key=key,remember_password=true,remember_k
 C.save(roots,url,"qa",{});C.forgetSession(roots);assert(C.load(roots).password==nil and C.load(roots).key==nil)
 assert(not read(path):find(secret,1,true) and not read(path):find(key,1,true))
 assert(not pcall(C.save,roots,url,"qa",{key="short",remember_key=true}))
+C.save(roots,url,"qa",{password=secret,encrypt=false})
+C.forgetSession(roots);c=C.load(roots)
+assert(c.password==secret and c.remember_password and c.encrypt==false and c.key==nil)
+C.save(roots,url,"qa",{password=secret,encrypt=true})
+C.forgetSession(roots);assert(C.load(roots).encrypt==true)
+print("PASS password remembered by default across restart; explicit encryption opt-out persists")
 print("PASS legacy settings, session-only, restart persistence, separate remember flags, mode 0600, full/compact exclusion, address change, forget, invalid key")

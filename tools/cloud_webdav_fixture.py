@@ -35,7 +35,7 @@ class H(BaseHTTPRequestHandler):
         p=root/n
         if p.exists():return self.response(412)
         b=self.rfile.read(int(self.headers.get("Content-Length",0)))
-        if not b.startswith(b"RXCB0001"):return self.response(400)
+        if not (b.startswith(b"RXCB0001") or b.startswith(b"PK\x03\x04")):return self.response(400)
         p.write_bytes(b);self.response(201)
     def do_GET(self):
         if not self.auth():return

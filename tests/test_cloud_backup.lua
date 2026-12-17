@@ -34,26 +34,35 @@ local data=read(encrypted);write(base.."/tampered",data:sub(1,-2)..string.char((
 assert(not pcall(K.transform,base.."/tampered",base.."/bad.zip",key,name,false))
 assert(not lfs.attributes(base.."/bad.zip"))
 print("PASS encryption roundtrip, wrong key, filename binding, tampered tag, no configuration in archive")
+-- Direct core tests own the diagnostic workspace; UI cleans it in M.run.
+local function operation(fn,...)
+ local work=C.work(roots)
+ local args={...};args[#args+1]=work
+ local ok,value=pcall(fn,unpack(args))
+ C.cleanup(work)
+ if not ok then error(value,0)end
+ return value
+end
 local U=require("readerxupdater");U.caFile=function()return assert(os.getenv("RX24_CA"))end
 local pwd="qa-test-password"
 assert(not pcall(C.list,c,"wrong"))
 assert(#C.list(c,pwd)==0)
-assert(C.upload(roots,c,pwd,key,name,C.work(roots))==name)
-assert(C.upload(roots,c,pwd,key,cname,C.work(roots))==cname)
+assert(operation(C.upload,roots,c,pwd,key,name)==name)
+assert(operation(C.upload,roots,c,pwd,key,cname)==cname)
 local rows=C.list(c,pwd);assert(#rows==2)
-assert(not pcall(C.upload,roots,c,pwd,key,name,C.work(roots)))
+assert(not pcall(operation,C.upload,roots,c,pwd,key,name))
 assert(#C.list(c,pwd)==2)
 local datafull=read(full);local datacompact=read(compact)
 os.remove(full);os.remove(compact)
-assert(not pcall(C.download,roots,c,pwd,"wrong key phrase",name,C.work(roots)))
+assert(not pcall(operation,C.download,roots,c,pwd,"wrong key phrase",name))
 assert(not lfs.attributes(full))
-assert(C.download(roots,c,pwd,key,name,C.work(roots))==name)
-assert(C.download(roots,c,pwd,key,cname,C.work(roots))==cname)
+assert(operation(C.download,roots,c,pwd,key,name)==name)
+assert(operation(C.download,roots,c,pwd,key,cname)==cname)
 assert(read(full)==datafull and read(compact)==datacompact)
 assert(B.inspect(full).compact~=true and B.inspect(compact).compact==true)
 local plan=B.prepare(roots,name);B.discard(plan)
 plan=B.prepare(roots,cname);B.discard(plan)
-assert(C.download(roots,c,pwd,key,name,C.work(roots))==name)
+assert(operation(C.download,roots,c,pwd,key,name)==name)
 -- Correctly trusted certificate with a different DNS name must still fail.
 local bad=C.config(url:gsub("localhost.localdomain","localhost.localdomain."),"qa")
 assert(not pcall(C.list,bad,pwd))

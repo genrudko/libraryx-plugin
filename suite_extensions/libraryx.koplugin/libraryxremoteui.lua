@@ -186,7 +186,11 @@ function M.importVigilante(ui,s)
   end)
  end
  if cfg.password~=nil then get(cfg.password)
- else form(tr("Пароль нашего WebDAV","Our WebDAV password"),{{description=tr("Пароль WebDAV (не Яндекс)","WebDAV password (not Yandex)"),text_type="password",text=""}},false,function(v)UI:nextTick(function()get(v[1])end)end)end
+ else form(tr("Пароль нашего WebDAV","Our WebDAV password"),{{description=tr("Пароль WebDAV (не Яндекс)","WebDAV password (not Yandex)"),text_type="password",text=""}},false,function(v)
+  local ok=pcall(Cloud.save,roots,cfg.url,cfg.user,{password=v[1],remember_password=true,key=cfg.key,remember_key=cfg.remember_key,encrypt=cfg.encrypt})
+  if not ok then return info(tr("Не удалось сохранить пароль WebDAV","Could not save WebDAV password"))end
+  UI:nextTick(function()get(v[1])end)
+ end)end
 end
 function M.showSource(ui,s)
  local rows={

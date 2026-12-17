@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "version": "1.1.0",
-  "file": "ReaderX-Suite-1.1.0.zip",
-  "size": 962908,
-  "sha256": "b699a24c5a4bd764d08d2df6370afaac3709486f821fc032a3beaa3cbc62d91a",
-  "notes": "ReaderX Suite 1.1.0: LibraryX 2.1.0, сетевые хранилища, загрузка книг по запросу, сохранение истории и исправление шифрования Kindle."
+  "version": "1.1.1",
+  "file": "ReaderX-Suite-1.1.1.zip",
+  "size": 967924,
+  "sha256": "abbcbceacbcb0b5f8882e595195bbff3ca996fcf58d4002397ca8163324d9b99",
+  "notes": "ReaderX Suite 1.1.1: облачные бэкапы — запоминание WebDAV, отключаемое шифрование, оба формата, диагностика и изолированный сетевой процесс Kindle."
 }
