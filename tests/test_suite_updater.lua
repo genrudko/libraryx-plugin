@@ -63,3 +63,51 @@ reject({"other.koplugin/main.lua"})
 reject({"readerx.koplugin/A.lua","readerx.koplugin/a.lua"})
 reject({"readerx.koplugin/main.lua"})
 print("PASS archive traversal, out-of-scope modules, case collisions, incomplete bundle rejected")
+
+-- Channel selection and same-manifest download fallback.
+local function id(url) return url:find("raw.githubusercontent.com",1,true) and "github" or "vps" end
+local requests={}
+local function manifest(url,sink)
+ local channel=id(url);requests[#requests+1]=channel
+ if channel=="github" then sink('{"partial":');error("closed")end
+ sink(json.encode(m));sink(nil)
+end
+local selected,source=U.check(manifest,"auto")
+assert(selected.version==m.version and source=="vps" and table.concat(requests,",")=="github,vps")
+requests={};selected,source=U.check(manifest,"vps")
+assert(source=="vps" and table.concat(requests,",")=="vps")
+requests={};assert(not pcall(U.check,manifest,"github") and table.concat(requests,",")=="github")
+print("PASS manifest partial response fallback; explicit modes never touch the other channel")
+requests={}
+local phases={}
+local function progress(phase,n,total)phases[#phases+1]={phase,n,total}end
+local function interrupted(url,sink)
+ local channel=id(url);requests[#requests+1]=channel
+ if channel=="github" then sink(data:sub(1,12345));error("closed") end
+ fetch(url,sink)
+end
+local fallback=U.prepare(paths,m,interrupted,progress,"auto","github")
+assert(fallback.source=="vps" and table.concat(requests,",")=="github,vps")
+local reset=false
+for _,p in ipairs(phases)do if p[1]=="update download vps" and p[2]==0 and p[3]==m.size then reset=true end end
+assert(reset and read(fallback.tx.."/suite.zip")==data);U.discard(fallback)
+print("PASS archive transfer restarts from zero after primary interruption with exact SHA-256")
+requests={}
+local function corrupted(url,sink)
+ local channel=id(url);requests[#requests+1]=channel
+ if channel=="vps" then sink("x"..data:sub(2));sink(nil)else fetch(url,sink)end
+end
+fallback=U.prepare(paths,m,corrupted,nil,"auto","vps")
+assert(fallback.source=="github" and table.concat(requests,",")=="vps,github");U.discard(fallback)
+requests={}
+assert(not pcall(U.prepare,paths,m,corrupted,nil,"vps","vps") and table.concat(requests,",")=="vps")
+print("PASS checked source tried first; digest mismatch can fall back but never in explicit mode")
+for _,u in ipairs{
+ "http://gptadmin.vigilante.website/readerx-updates/suite-update.json",
+ "https://gptadmin.vigilante.website.evil/readerx-updates/suite-update.json",
+ "https://gptadmin.vigilante.website/readerx-updates/../dav/suite-update.json",
+ "https://gptadmin.vigilante.website/readerx-updates/ReaderX-Suite-1.1.5.zip?evil=1"
+}do
+ assert(not pcall(U.request,u,function()return 1 end))
+end
+print("PASS updater URL allowlist rejects other hosts, HTTP, traversal and arbitrary queries")

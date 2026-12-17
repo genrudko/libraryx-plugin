@@ -1,4 +1,4 @@
--- ReaderX Suite updater. A fixed HTTPS feed, verified archive, and a
+-- ReaderX Suite updater. Two fixed HTTPS feeds, verified archive, and a
 -- three-directory transaction after the native reader has shut down.
 local lfs=require("libs/libkoreader-lfs")
 local ffi=require("ffi")
@@ -6,7 +6,7 @@ local sha=require("ffi/sha2")
 local json=require("json")
 local Archive=require("ffi/archiver")
 local lib=ffi.loadlib("archive","13")
-local M={VERSION="1.1.4"}
+local M={VERSION="1.1.5"}
 -- PluginLoader may use an absolute external-storage path on Android.
 -- Resolve relative source paths once, while loading, not at request time.
 local source=debug.getinfo(1,"S").source
@@ -22,8 +22,29 @@ function M.caFile()
  assert(header and header:find("-----BEGIN CERTIFICATE-----",1,true),"ReaderX CA bundle invalid")
  return CA_FILE
 end
-local BASE="https://raw.githubusercontent.com/genrudko/libraryx-plugin/readerx-suite-updates/artifacts/"
-local HOST="raw.githubusercontent.com"
+local channels={
+ github={base="https://raw.githubusercontent.com/genrudko/libraryx-plugin/readerx-suite-updates/artifacts/",host="raw.githubusercontent.com",label="GitHub"},
+ vps={base="https://gptadmin.vigilante.website/readerx-updates/",host="gptadmin.vigilante.website",label="VigilaNTe (VPS)"},
+}
+local function order(selection,preferred)
+ if selection=="github" or selection=="vps" then return {selection} end
+ assert(selection==nil or selection=="auto","unknown update channel")
+ return preferred=="vps" and {"vps","github"} or {"github","vps"}
+end
+function M.channel()
+ local v=G_reader_settings and G_reader_settings:readSetting("readerx_update_channel")
+ return channels[v] and v or "auto"
+end
+function M.setChannel(v)
+ assert(v=="auto" or channels[v],"unknown update channel")
+ G_reader_settings:saveSetting("readerx_update_channel",v);G_reader_settings:flush()
+end
+function M.channelLabel(id)
+ return channels[id] and channels[id].label or "Automatic"
+end
+local function failure(id,err)
+ return M.channelLabel(id)..": "..tostring(err):match("^[^\r\n]*"):sub(1,500)
+end
 local names={"readerx.koplugin","libraryx.koplugin","deluxe-sync.koplugin"}
 local modules={};for _,n in ipairs(names) do modules[n]=true end
 local LIMIT=32*1024*1024
@@ -106,9 +127,15 @@ local function matches(host,name)
  return name==host or (name:sub(1,2)=="*." and host:match("^[^.]+%.(.+)$")==name:sub(3))
 end
 function M.request(url,sink)
- assert(url:sub(1,#BASE)==BASE and not url:find("[%c%s]"),"untrusted URL")
+ assert(type(url)=="string" and not url:find("[%c%s]"),"untrusted URL")
+ local channel,tail
+ for _,c in pairs(channels) do
+  if url:sub(1,#c.base)==c.base then channel=c;tail=url:sub(#c.base+1);break end
+ end
+ assert(channel and (tail=="suite-update.json" or tail:match("^suite%-update%.json%?check=%x+$")
+  or tail:match("^ReaderX%-Suite%-%d+%.%d+%.%d+%.zip$") or tail:match("^ReaderX%-Suite%-beta%.%d+%.zip$")),"untrusted update URL")
  local https=require("ssl.https");local http=require("socket.http")
- local old=https.TIMEOUT;https.TIMEOUT=20
+ local old=https.TIMEOUT;https.TIMEOUT=12
  local ok,a,b=pcall(function()
   local tcp=https.tcp{verify="peer",cafile=M.caFile(),protocol="any",
       options={"all","no_sslv2","no_sslv3","no_tlsv1","no_tlsv1_1"}}
@@ -116,7 +143,7 @@ function M.request(url,sink)
    create=function()
     local c=tcp();local connect=c.connect
     c.connect=function(self,host,port)
-     assert(host==HOST,"unexpected HTTPS host")
+     assert(host==channel.host,"unexpected HTTPS host")
      local connected,err=connect(self,host,port)
      if not connected then self:close();return nil,err end
      local cert=assert(self:getpeercertificate(),"missing peer certificate")
@@ -131,14 +158,23 @@ function M.request(url,sink)
  https.TIMEOUT=old
  assert(ok,a);assert(a and tonumber(b)==200,"HTTPS request failed: "..tostring(b))
 end
-function M.check(request)
- local data,n={},0
+function M.check(request,selection,progress)
  local fetch=request or M.request
- fetch(BASE.."suite-update.json"..(request and "" or "?check="..nonce()),function(chunk)
-  if chunk then n=n+#chunk;assert(n<=16384,"manifest too large");data[#data+1]=chunk end
-  return 1
- end)
- return M.validate(json.decode(table.concat(data)))
+ local errors={}
+ for _,id in ipairs(order(selection)) do
+  if progress then progress("update check "..id)end
+  local ok,m=pcall(function()
+   local data,n={},0
+   fetch(channels[id].base.."suite-update.json"..(request and "" or "?check="..nonce()),function(chunk)
+    if chunk then n=n+#chunk;assert(n<=16384,"manifest too large");data[#data+1]=chunk end
+    return 1
+   end)
+   return M.validate(json.decode(table.concat(data)))
+  end)
+  if ok then return m,id end
+  errors[#errors+1]=failure(id,m)
+ end
+ error(table.concat(errors,"\n"),0)
 end
 local function digest(path)
  local f=assert(io.open(path,"rb"));local h=sha.sha256();local size=0
@@ -192,26 +228,37 @@ function M.extract(zip,stage,version,progress)
  if not ok then error(err,0) end
  return files
 end
-function M.prepare(paths,m,request,progress)
+function M.prepare(paths,m,request,progress,selection,preferred)
  M.validate(m);assert(M.newer(m.version,M.VERSION),"update is not newer")
  local tx=paths.work.."/incoming-"..nonce();guard(tx);assert(not mode(tx));mkdir(tx)
  local zip=tx.."/suite.zip";local stage=tx.."/new";mkdir(stage)
  local out
  local ok,plan=xpcall(function()
-  local n=0;local h=sha.sha256()
-  out=assert(io.open(zip,"wb"))
   local fetch=request or M.request
-  if progress then progress("update download",0,m.size)end
-  fetch(BASE..m.file,function(chunk)
-   if chunk then n=n+#chunk;assert(n<=m.size,"download exceeds manifest");assert(out:write(chunk));h(chunk);if progress then progress("update download",n,m.size)end end
-   return 1
-  end)
-  assert(out:close());out=nil
-  assert(n==m.size and h()==m.sha256,"download SHA-256/size mismatch")
+  local errors={}
+  local downloaded
+  for _,id in ipairs(order(selection,preferred)) do
+   local n=0;local h=sha.sha256()
+   out=assert(io.open(zip,"wb"))
+   local phase="update download "..id
+   if progress then progress(phase,0,m.size)end
+   local good,why=pcall(function()
+    fetch(channels[id].base..m.file,function(chunk)
+     if chunk then n=n+#chunk;assert(n<=m.size,"download exceeds manifest");assert(out:write(chunk));h(chunk);if progress then progress(phase,n,m.size)end end
+     return 1
+    end)
+    assert(n==m.size and h()==m.sha256,"download SHA-256/size mismatch")
+   end)
+   local closed,closeerr=out:close();out=nil;assert(closed,closeerr)
+   if good then downloaded=id;break end
+   errors[#errors+1]=failure(id,why)
+   assert(os.remove(zip),"cannot remove incomplete download")
+  end
+  assert(downloaded,table.concat(errors,"\n"))
   if progress then progress("save")end
   syncfile(zip)
   local files=M.extract(zip,stage,m.version,progress)
-  return {paths=paths,tx=tx,stage=stage,version=m.version,files=files}
+  return {paths=paths,tx=tx,stage=stage,version=m.version,files=files,source=downloaded}
  end,debug.traceback)
  if out then out:close() end
  if not ok then remove(tx);error(plan,0) end
@@ -283,7 +330,7 @@ function M.schedule(plan)
   local ok,result=pcall(M.apply,plan)
   local report=plan.paths.work.."/last-update.txt"
   local wrote=pcall(function()
-   write(report,(ok and "OK\n" or "ERROR\n")..tostring(result).."\n")
+   write(report,(ok and "OK\n" or "ERROR\n")..tostring(result).."\n"..(ok and plan.source and (M.channelLabel(plan.source).."\n") or ""))
    syncfile(report)
   end)
   if not ok or not wrote then require("logger").err("ReaderX Suite update:",result) end

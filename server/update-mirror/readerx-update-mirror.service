@@ -1,0 +1,17 @@
+[Unit]
+Description=Mirror verified public ReaderX Suite releases
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=admin
+Group=admin
+ExecStart=/usr/bin/python3 /usr/local/lib/readerx-updates/sync_mirror.py --directory /srv/readerx-updates
+TimeoutStartSec=90
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/readerx-updates
+UMask=0022

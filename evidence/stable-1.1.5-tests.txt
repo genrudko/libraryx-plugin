@@ -1,0 +1,20 @@
+ReaderX Suite 1.1.5 / LibraryX 2.2.0: dual HTTPS update sources.
+User screenshot 1.1.3: HTTPS request failed: closed. Work Wi-Fi blocking GitHub
+is plausible but not proven. Initial manual installation needed on older updater.
+Native updater regression and channel failover: 7 PASS.
+ARM stock Kindle runtime via QEMU: 7 PASS.
+Python mirror publication/validation/retention: 5 PASS.
+Actual SDL settings UI: 4 PASS each at 600x800 and 1236x1648.
+Explicit selection persisted, automatic fallback, stale release invalidation,
+actual source labels, independent network connectivity check.
+Real production public mirror GET with no credentials, exact manifest and ZIP
+byte compare, real KOReader LuaSec peer/SAN verification and archive digest
+against 1.1.4 before publishing the new release. Rejects 5 out-of-scope paths
+and POST with HTTP 404. Caddy and existing WebDAV service remained active.
+Timer readerx-update-mirror.timer enabled; service successful after correcting
+ownership of initial mirror seed lock. Caddy rollback:
+  /etc/caddy/Caddyfile.before-readerx-mirror-20261217T223816Z
+UI screenshots in update-mirror-ui-600x800.CMYtKx and
+update-mirror-ui-1236x1648.MQTzjK/reports.
+No physical device or corporate network tests. No changes to private backup
+storage or credentials. Public mirror follows stable GitHub releases.
